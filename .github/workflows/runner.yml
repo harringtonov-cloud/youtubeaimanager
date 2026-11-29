@@ -15,6 +15,7 @@ concurrency:
 
 permissions:
   contents: read
+  actions: write   # lets a finished cycle start the next one (see the last step)
 
 jobs:
   cycle:
@@ -49,6 +50,7 @@ jobs:
         id: gate
         working-directory: .
         run: |
+          echo "CYCLE_STARTED=$(date +%s)" >> "$GITHUB_ENV"
           if [ -z "$DATABASE_URL" ]; then
             echo "skip=true" >> "$GITHUB_OUTPUT"
             echo "::notice::DATABASE_URL secret is not set yet - skipping (see docs/FREE.md, step 5)"
@@ -89,3 +91,17 @@ jobs:
       - name: Run one cycle
         if: steps.gate.outputs.skip != 'true'
         run: python -m app.runner
+
+
+      # GitHub runs the "schedule" trigger only every few hours on free accounts, so the runner restarts itself:
+      # when a cycle is over (and at least 15 minutes after it began) it starts the next one. The schedule above stays
+      # as a safety net that revives the chain if it ever breaks. "concurrency" keeps a single chain alive.
+      - name: Start the next cycle
+        if: (success() || failure()) && steps.gate.outputs.skip != 'true'
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          wait=$(( CYCLE_STARTED + 900 - $(date +%s) ))
+          if [ "$wait" -gt 0 ]; then sleep "$wait"; fi
+          gh workflow run runner.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
