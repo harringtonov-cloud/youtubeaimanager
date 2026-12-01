@@ -128,3 +128,16 @@ def test_worker_signal_is_global_not_per_channel(db):
         db.commit()
     with scope.use(scope.Scope(b)):
         assert _runner_age_from_db() is not None
+
+
+def test_saturated_words_flag_a_one_note_channel(db):
+    from app.services.director import _saturated_words
+
+    for i in range(10):
+        db.add(Idea(topic=f"Sound frequency trick number {i} for memory", fingerprint=f"s{i}", status="approved"))
+    for i in range(6):
+        db.add(Idea(topic=f"Octopus camouflage fact {i}", fingerprint=f"o{i}", status="approved"))
+    db.commit()
+    sat = _saturated_words(db)
+    assert "sound" in sat and "frequency" in sat
+    assert "science" not in sat

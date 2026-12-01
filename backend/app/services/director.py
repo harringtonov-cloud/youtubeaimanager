@@ -9,6 +9,7 @@ from __future__ import annotations
 import re
 
 from datetime import datetime, timedelta
+from collections import Counter
 from typing import Any, Optional
 
 from sqlalchemy import select
@@ -87,7 +88,7 @@ official or unexpected outcome ({title_examples}). Stories are clearly fictional
 characters, no real people, brands or claims of real news.
 Another idea style that works for us: myth-busting and "hidden mechanics of everyday things" (why buildings fall, how a
 dangerous job is really done, what happens inside familiar objects); every idea needs a hook that challenges a belief.
-{('OVERUSED CATEGORIES (we already have too many of these - at most ONE idea in this batch may touch them, and only with a truly unusual angle): ' + ', '.join(overused)) if overused else ''}
+{('OVERUSED CATEGORIES AND WORDS (we already have too many of these - at most ONE idea in this batch may touch them, and only with a truly unusual angle): ' + ', '.join(overused)) if overused else ''}
 DIFFERENTIATION: never pick the most common topics that thousands of channels already covered (for example "why do cats
 purr", "why do dogs spin before lying down", "the secret life of office plants"). A new channel cannot win on them. Every
 idea needs an unexpected, specific angle or an invented situation that a viewer has not seen yet, and a reason to send it
@@ -104,6 +105,31 @@ Return JSON: {{"ideas": [{{"topic": "specific topic, max 100 chars", "angle": "t
 "hook": "first spoken sentence (max 15 words)", "keywords": ["3-6 search keywords, lowercase"],
 "category": "one or two word content category, lowercase", "hook_style": "one of {', '.join(HOOK_STYLES)}",
 "trend_signal": "the trend this connects to, or empty", "potential": 1-10}}]}}"""
+
+
+_GENERIC_WORDS = {
+    "science", "explained", "explain", "truth", "secret", "secrets", "surprising", "behind", "real", "really", "hidden",
+    "reason", "reasons", "about", "their", "they", "them", "your", "that", "this", "with", "from", "what", "does", "into",
+    "will", "make", "makes", "just", "like", "more", "than", "every", "never", "ever", "most", "only", "actually",
+    "amazing", "strange", "weird", "everyday", "life", "world", "love", "loves", "really", "work", "works", "learn",
+}
+
+
+def _stem(word: str) -> str:
+    return word[:-1] if len(word) > 4 and word.endswith("s") else word
+
+
+def _saturated_words(db: Session, window: int = 40, share: float = 0.15) -> set[str]:
+    """Subject words that fill a big share of our latest ideas (e.g. 'sound' in ten of fifty): the channel looks one-note."""
+    topics = [t for (t,) in db.execute(select(Idea.topic).order_by(Idea.id.desc()).limit(window)).all()]
+    if len(topics) < 12:
+        return set()
+    counts: Counter = Counter()
+    for t in topics:
+        for w in {_stem(w) for w in normalize(t).split() if len(w) >= 4 and w not in _GENERIC_WORDS}:
+            counts[w] += 1
+    limit = max(5, int(len(topics) * share))
+    return {w for w, c in counts.items() if c >= limit}
 
 
 def _kw_words(kws: list[str]) -> set[str]:
@@ -139,11 +165,12 @@ def generate_ideas(db: Session, n: int = IDEAS_PER_RUN) -> int:
         return 0
     reject_wrong_language(db)
     s = get_settings(db)
+    saturated = _saturated_words(db)
     signals = trends.collect_signals(db, s.trend_regions)
     digest = learning.digest(db)
     recent = learning.recent_topics(db)
     data = llm.chat_json(
-        [{"role": "system", "content": _system_prompt(s)}, {"role": "user", "content": _user_prompt(s, signals, digest, recent, n, _overused_categories(db))}],
+        [{"role": "system", "content": _system_prompt(s)}, {"role": "user", "content": _user_prompt(s, signals, digest, recent, n, _overused_categories(db) + sorted(saturated))}],
         temperature=0.95, max_tokens=3500,
     )
     raw = data.get("ideas") if isinstance(data, dict) else data
@@ -155,6 +182,7 @@ def generate_ideas(db: Session, n: int = IDEAS_PER_RUN) -> int:
     known_kw = [_kw_words(list(k or [])) for (k,) in db.execute(
         select(Idea.keywords).order_by(Idea.id.desc()).limit(300)).all()]
     created = 0
+    saturated_used = 0
     for it in raw:
         if not isinstance(it, dict):
             continue
@@ -169,6 +197,10 @@ def generate_ideas(db: Session, n: int = IDEAS_PER_RUN) -> int:
         kws = [normalize(clean_tag(str(k))) for k in (it.get("keywords") or []) if str(k).strip()][:8]
         if _keyword_duplicate(kws, known_kw):
             continue
+        if {_stem(w) for w in normalize(topic).split()} & saturated:
+            if saturated_used >= 1:  # one idea per batch may still touch an overused subject
+                continue
+            saturated_used += 1
         category = normalize(str(it.get("category", "")))[:80]
         style = str(it.get("hook_style", "")).strip().lower()
         style = style if style in HOOK_STYLES else ""
