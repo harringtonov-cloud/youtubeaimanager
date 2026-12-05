@@ -18,7 +18,7 @@ def test_classic_games_are_legal_and_converted():
     assert len(plies) == 33
     last = plies[-1]
     assert last["mate"] and last["san"] == "Rd8#" and last["white"]
-    assert plies[3]["captured"] == "p"          # 2... d6 3. d4 Bg4 4. dxe5: capture
+    assert plies[6]["captured"] == "p"          # 4. dxe5 takes a pawn
     assert any(p["castle"] for p in plies)      # 12. O-O-O
     assert len(last["board"]) < 32
 
