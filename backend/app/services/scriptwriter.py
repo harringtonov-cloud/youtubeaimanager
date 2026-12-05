@@ -136,6 +136,10 @@ def write_script(db: Session, video: Video) -> None:
         from . import long_script
 
         return long_script.write_long_script(db, video)
+    if video.idea is not None and video.idea.source == "chess":
+        from . import chess_video
+
+        return chess_video.write_script(db, video)
     s = get_settings(db)
     if not llm.is_configured():
         raise PermanentError("LLM_API_KEY is not configured")

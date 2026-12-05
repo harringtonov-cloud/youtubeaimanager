@@ -312,9 +312,9 @@ def create_long_video_for_idea(db: Session, idea: Idea) -> Video:
 
 def plan_content(db: Session) -> list[int]:
     """Fill every free slot in the planning horizon. Returns ids of newly created videos."""
-    if not llm.is_configured():
-        return []
     s = get_settings(db)
+    if not llm.is_configured() and not s.chess_mode:
+        return []
     now = utcnow()
     slots = next_slots(now, s.plan_horizon_days, s.publish_times, s.timezone, min_lead_minutes=45)
     taken = _taken_times(db, now + timedelta(days=s.plan_horizon_days))
@@ -333,7 +333,12 @@ def plan_content(db: Session) -> list[int]:
         if not recent_try:
             set_flag(db, "last_idea_attempt", now.isoformat())
             try:
-                generate_ideas(db)
+                if s.chess_mode:
+                    from . import chess_video
+
+                    chess_video.make_ideas(db, 2)
+                else:
+                    generate_ideas(db)
             except Exception as e:  # LLM hiccup must not stop planning with the ideas we already have
                 log_event("director", f"idea generation failed: {e}", level="WARNING")
 

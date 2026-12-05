@@ -98,6 +98,10 @@ def render_video(db: Session, video: Video) -> None:
         raise PermanentError("script missing - cannot render")
     s = get_settings(db)
     script = video.script
+    if script.get("kind") == "chess":
+        from . import chess_video
+
+        return chess_video.render(db, video)
     long = video.format == "long"
     size = LONG_SIZE if long else (ff.W, ff.H)
     scenes: list[dict] = script["scenes"]

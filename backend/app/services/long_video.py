@@ -43,7 +43,7 @@ def _best_candidate(db: Session, now) -> Optional[Video]:
     for v, pub in rows:
         if v.id in taken or v.idea_id in idea_has_long:  # already expanded (or its idea got a long video by hand)
             continue
-        if not isinstance(v.script, dict) or not v.script.get("voiceover"):
+        if not isinstance(v.script, dict) or not v.script.get("voiceover") or v.script.get("kind") == "chess":
             continue
         views = db.execute(select(func.max(AnalyticsSnapshot.views)).where(AnalyticsSnapshot.publication_id == pub.id)
                            ).scalar() or 0

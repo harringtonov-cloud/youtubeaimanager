@@ -49,6 +49,7 @@ class AppSettings(BaseModel):
 
     # --- long videos: the day after a Short is published, its story is expanded into a 16:9 video ---
     long_videos_enabled: bool = True
+    chess_mode: bool = False   # chess channel: animated-board videos from real games (no LLM ideas, no voice-over)
     long_video_minutes: int = Field(5, ge=3, le=10)
     long_video_language: str = Field("en", max_length=10)  # long videos are in this language (Shorts: `language`)
     long_video_voice: str = Field("", max_length=60)       # empty -> default voice of that language
