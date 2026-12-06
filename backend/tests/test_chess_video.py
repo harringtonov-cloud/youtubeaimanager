@@ -137,3 +137,10 @@ def test_chess_music_is_generated(tmp_path):
     out = tmp_path / "m.wav"
     cv.make_chess_music(out, 5, 2)
     assert out.stat().st_size > 100_000
+
+
+def test_piece_pictures_are_bundled():
+    for c in "wb":
+        for p in "KQRBNP":
+            assert (cv.ASSETS / f"{c}{p}.png").exists()
+    assert (cv.ASSETS / "CREDITS.txt").exists()

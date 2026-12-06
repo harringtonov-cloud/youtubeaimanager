@@ -1,0 +1,2 @@
+Chess piece images (wK.png ... bP.png) are rendered from the "cburnett" piece set by Colin M. L. Burnett
+(https://en.wikipedia.org/wiki/User:Cburnett), licensed under CC BY-SA 3.0 / GPL v2+, as distributed with Lichess.

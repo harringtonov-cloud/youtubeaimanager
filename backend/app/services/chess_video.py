@@ -417,7 +417,33 @@ SHAPES = {
 PIECE_SCALE = 1.05
 
 
-def _draw_piece(d, sym: str, cx: float, cy: float):
+ASSETS = Path(__file__).resolve().parent.parent / "assets" / "chess"
+_piece_imgs: dict[str, Any] = {}
+PIECE_PX = 134   # the classic set (Cburnett) filled to the square, like on Lichess / chess.com
+
+
+def _piece_img(sym: str):
+    from PIL import Image
+
+    key = ("w" if sym.isupper() else "b") + sym.upper()
+    if key not in _piece_imgs:
+        f = ASSETS / f"{key}.png"
+        _piece_imgs[key] = Image.open(f).convert("RGBA").resize((PIECE_PX, PIECE_PX), Image.LANCZOS) if f.exists() else None
+    return _piece_imgs[key]
+
+
+def _draw_piece(target, sym: str, cx: float, cy: float):
+    """Paste a piece picture centred on (cx, cy); `target` is a PIL image. Falls back to drawn silhouettes."""
+    im = _piece_img(sym)
+    if im is not None:
+        target.paste(im, (int(cx - PIECE_PX / 2), int(cy - PIECE_PX / 2)), im)
+        return
+    from PIL import ImageDraw
+
+    _draw_vector_piece(ImageDraw.Draw(target), sym, cx, cy)
+
+
+def _draw_vector_piece(d, sym: str, cx: float, cy: float):
     white = sym.isupper()
     fill, edge = ((252, 252, 252), (25, 25, 30)) if white else ((38, 38, 46), (240, 240, 240))
     k = PIECE_SCALE
@@ -447,8 +473,8 @@ def _draw_piece(d, sym: str, cx: float, cy: float):
 from .chess_analysis import LABEL_TEXT as LABEL_TEXT_ALL  # noqa: E402
 
 
-LABEL_COLOR = {"brilliant": (26, 188, 200), "great": (96, 150, 240), "inaccuracy": (230, 190, 60),
-               "mistake": (240, 150, 40), "blunder": (225, 60, 60), "mate": (130, 200, 90)}
+LABEL_COLOR = {"brilliant": (27, 172, 166), "great": (92, 139, 176), "inaccuracy": (247, 199, 34),
+               "mistake": (255, 164, 89), "blunder": (202, 52, 49), "mate": (130, 200, 90)}
 LABEL_SYMBOL = {"brilliant": "!!", "great": "!", "inaccuracy": "?!", "mistake": "?", "blunder": "??", "mate": "#"}
 
 
@@ -483,12 +509,15 @@ def board_image(pieces: dict[int, str], last: Optional[tuple[int, int]] = None, 
         if skip and sq in skip:
             continue
         x, y = _sq_xy(sq)
-        _draw_piece(d, sym, x + SQ / 2, y + SQ / 2)
-    if badge and badge[1] in LABEL_SYMBOL:  # move quality mark on the corner of the destination square
+        _draw_piece(img, sym, x + SQ / 2, y + SQ / 2)
+    if badge and badge[1] in LABEL_SYMBOL:  # move quality mark (round, with shadow) on the corner of the destination square
         x, y = _sq_xy(badge[0])
-        bx, by = min(x + SQ - 4, SQ * 8 - 32), y + 6
-        d.ellipse([bx - 30, by - 4, bx + 26, by + 52], fill=LABEL_COLOR[badge[1]] + (255,), outline=(255, 255, 255, 255), width=3)
-        _text(d, (bx - 2, by + 24), LABEL_SYMBOL[badge[1]], 34 if len(LABEL_SYMBOL[badge[1]]) < 2 else 28, (255, 255, 255))
+        r = 31
+        bx, by = min(x + SQ - 12, SQ * 8 - r - 4), max(y + 12, r + 4) if y + 12 < r + 4 else y + 12
+        d.ellipse([bx - r + 2, by - r + 5, bx + r + 2, by + r + 5], fill=(0, 0, 0, 110))
+        d.ellipse([bx - r, by - r, bx + r, by + r], fill=LABEL_COLOR[badge[1]] + (255,))
+        sym = LABEL_SYMBOL[badge[1]]
+        _text(d, (bx, by + 1), sym, 40 if len(sym) < 2 else 36, (255, 255, 255), stroke=1)
     return img
 
 
@@ -727,7 +756,7 @@ class Plan:
             for k in range(1, SLIDE_FRAMES + 1):
                 e = _ease(k / SLIDE_FRAMES)
                 b = base_board.copy()
-                _draw_piece(ImageDraw.Draw(b), mover, fx + (tx - fx) * e + SQ / 2, fy + (ty - fy) * e + SQ / 2)
+                _draw_piece(b, mover, fx + (tx - fx) * e + SQ / 2, fy + (ty - fy) * e + SQ / 2)
                 yield _pil_bytes(self._with_board(chrome_move, b))
             ksq = _king_square(pl["board"], not pl["white"]) if (pl["check"] or pl["mate"]) else None
             final = self._with_board(chrome, board_image(pl["board"], (pl["from"], pl["to"]), check_sq=ksq,
@@ -790,7 +819,7 @@ class Plan:
         img = _chrome(self.p, self.lang, "", "", header=self.p.get("event") or "CHESS")
         d = ImageDraw.Draw(img, "RGBA")
         img.paste(board_image(prev, last, arrow=False), (BX, BY))
-        d.rectangle([0, BY, W, BY + 960], fill=(0, 0, 0, 150))
+        d.rectangle([0, BY, W, BY + 960], fill=(0, 0, 0, 205))
         _text(d, (W // 2, BY + 300), score, 170, (255, 255, 255), stroke=5)
         _text(d, (W // 2, BY + 470), result_phrase(res, self.lang), 72, (255, 200, 80), stroke=3)
         _text(d, (W // 2, BY + 660), t["ask"], _fit(d, t["ask"], 50, 900), (255, 255, 255), stroke=3)

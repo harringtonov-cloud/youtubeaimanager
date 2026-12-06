@@ -38,7 +38,7 @@ Niche: {s.niche}
 Topic: {idea.topic if idea else video.title}
 Keywords from research: {', '.join(idea.keywords or []) if idea else ''}
 Hook: {sc.get('hook', '')}
-{"This is a chess game Short: an animated board, no narration. Put both players' names and the event in the title and description and end the description with a question that makes viewers comment who played better." if sc.get("kind") == "chess" else ""}
+{"This is a chess game Short: an animated board, no narration. Put both players' names and the event in the title and description and end the description with a question that makes viewers comment who played better, then add the line: Pieces: Cburnett, CC BY-SA 3.0." if sc.get("kind") == "chess" else ""}
 Full narration: {sc.get('voiceover', '')}
 
 What worked before (match the style, never copy):
