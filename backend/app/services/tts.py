@@ -28,12 +28,54 @@ EDGE_VOICES = {
     "ja": "ja-JP-KeitaNeural", "ko": "ko-KR-InJoonNeural", "zh": "zh-CN-YunxiNeural",
     "uk": "uk-UA-OstapNeural", "pl": "pl-PL-MarekNeural", "kk": "kk-KZ-DauletNeural",
 }
-EDGE_RATE = "+6%"
+EDGE_RATE = "+3%"
 # if a voice is rejected ("No audio was received" = unknown / unavailable voice) try these classic en-US voices
 EDGE_FALLBACKS = ["en-US-GuyNeural", "en-US-AndrewNeural", "en-US-ChristopherNeural", "en-US-AriaNeural"]
 
 
+GEMINI_VOICE = "Charon"   # calm, informative male narrator; Gemini detects the language from the text
+_gemini_down_until = 0.0
+
+
+def _gemini_available() -> bool:
+    import time
+
+    c = get_config()
+    return bool(c.llm_api_key) and "generativelanguage.googleapis.com" in (c.llm_base_url or "") \
+        and time.time() >= _gemini_down_until
+
+
+def _synth_gemini(text: str, voice: str, out: Path) -> list[dict[str, Any]]:
+    """Gemini speech model: the most human-sounding voice available for free. Raises on any problem (caller falls back)."""
+    import base64
+    import subprocess
+
+    c = get_config()
+    prompt = "Read this as a warm, lively, natural human narrator, with real intonation and short pauses:\n" + text
+    r = httpx.post(f"https://generativelanguage.googleapis.com/v1beta/models/{c.tts_gemini_model}:generateContent",
+                   headers={"x-goog-api-key": c.llm_api_key, "Content-Type": "application/json"},
+                   json={"contents": [{"parts": [{"text": prompt}]}],
+                         "generationConfig": {"responseModalities": ["AUDIO"], "speechConfig": {"voiceConfig": {
+                             "prebuiltVoiceConfig": {"voiceName": voice}}}}}, timeout=120)
+    if r.status_code >= 400:
+        raise RuntimeError(f"Gemini TTS HTTP {r.status_code}: {r.text[:200]}")
+    parts = r.json()["candidates"][0]["content"]["parts"]
+    data = next(p["inlineData"]["data"] for p in parts if "inlineData" in p)
+    pcm = out.with_suffix(".pcm")
+    pcm.write_bytes(base64.b64decode(data))
+    try:
+        ff.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "s16le", "-ar", "24000", "-ac", "1",
+                "-i", str(pcm), "-codec:a", "libmp3lame", "-q:a", "3", str(out)], 120)
+    finally:
+        pcm.unlink(missing_ok=True)
+    if not out.exists() or out.stat().st_size < 1000:
+        raise RuntimeError("Gemini TTS returned no audio")
+    return []
+
+
 def default_voice(language: str, provider: str) -> str:
+    if provider == "gemini":
+        return GEMINI_VOICE
     if provider == "openai":
         return get_config().tts_voice or "alloy"
     return EDGE_VOICES.get((language or "en").lower().split("-")[0], EDGE_VOICES["en"])
@@ -120,6 +162,20 @@ def synthesize(text: str, language: str, out_path: str | Path, provider: Optiona
     v = voice or default_voice(language, prov)
     words: list[dict[str, Any]] = []
     sentences: list[dict[str, Any]] = []
+    # the Gemini speech voice sounds the most human; used first when nothing else was chosen and the LLM is Gemini
+    if (provider == "gemini" or (provider is None and c.tts_provider == "edge" and not voice)) and len(text) < 1800 \
+            and _gemini_available():
+        try:
+            words = _synth_gemini(text, GEMINI_VOICE, out)
+            return _finish(text, out, words, sentences, "gemini", GEMINI_VOICE)
+        except Exception as e:
+            global _gemini_down_until
+            import time
+
+            _gemini_down_until = time.time() + 1800   # quota / model trouble: use Edge for the next 30 minutes
+            log.warning("Gemini TTS failed, using Edge voice: %s", e)
+        if prov == "gemini":
+            prov, v = "edge", default_voice(language, "edge")
     used = prov
     if prov == "edge":
         try:
@@ -133,6 +189,10 @@ def synthesize(text: str, language: str, out_path: str | Path, provider: Optiona
                 raise
     else:
         words = _synth_openai(text, v, out)
+    return _finish(text, out, words, sentences, used, v)
+
+
+def _finish(text: str, out: Path, words: list, sentences: list, used: str, v: str) -> dict[str, Any]:
     duration = ff.audio_duration(out)
     timing = "word"
     if len(words) < max(3, len(text.split()) // 3):  # no word-level timings from the TTS

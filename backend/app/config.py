@@ -40,6 +40,7 @@ class Config(BaseSettings):
     tts_api_key: str = ""
     tts_model: str = "gpt-4o-mini-tts"
     tts_voice: str = "alloy"
+    tts_gemini_model: str = "gemini-2.5-flash-preview-tts"  # very natural voices, free tier of the Gemini key
 
     # stock
     pexels_api_key: str = ""

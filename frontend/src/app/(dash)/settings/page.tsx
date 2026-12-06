@@ -146,7 +146,7 @@ export default function SettingsPage() {
             <div className="grid grid-cols-2 gap-3">
               <Field label="Провайдер голоса" hint="Пусто = значение по умолчанию из окружения">
                 <select className={inputCls} value={form.tts_provider ?? ""} onChange={(e) => set("tts_provider", e.target.value || null)}>
-                  <option value="">по умолчанию</option><option value="edge">edge (бесплатно)</option><option value="openai">совместимый с OpenAI</option>
+                  <option value="">по умолчанию</option><option value="gemini">gemini (самый «живой», бесплатно)</option><option value="edge">edge (бесплатно)</option><option value="openai">совместимый с OpenAI</option>
                 </select>
               </Field>
               <Field label="Название голоса" hint="Пусто = автоматически для выбранного языка"><input className={inputCls} value={form.tts_voice} onChange={(e) => set("tts_voice", e.target.value)} /></Field>

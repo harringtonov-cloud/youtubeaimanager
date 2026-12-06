@@ -52,3 +52,19 @@ def test_script_and_render(db, monkeypatch, tmp_path):
     update_settings(db, {"music_enabled": False})
     video_creator.render_video(db, video)
     assert video.video_key and 8 < video.duration_seconds < 40
+
+
+def test_chess_switch_sets_up_the_channel(db):
+    s = update_settings(db, {"niche": "cats", "tone": "funny", "sfx_enabled": True, "long_videos_enabled": True})
+    assert s.niche == "cats"
+    s = update_settings(db, {"chess_mode": True, "niche": "cats"})
+    assert "chess" in s.niche and "music only" in s.tone and not s.sfx_enabled and not s.long_videos_enabled
+
+
+def test_delete_all_buttons(client, db):
+    db.add(Idea(topic="idea to remove", fingerprint="d1", status="new"))
+    db.add(Video(title="planned video", status="planned"))
+    db.commit()
+    assert client.post("/api/videos/delete-all").json()["deleted"] == 1
+    assert client.post("/api/ideas/delete-all").json()["deleted"] == 1
+    assert client.get("/api/videos").json()["total"] == 0

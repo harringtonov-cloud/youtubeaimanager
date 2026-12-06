@@ -1,10 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { useApi } from "@/lib/api";
+import { api, useApi } from "@/lib/api";
 import { ago, dt, STATUS_LABEL } from "@/lib/format";
 import VideoDetail, { Thumb } from "@/components/VideoDetail";
-import { Badge, Card, Empty, ErrorBox, PageHeader, statusTone } from "@/components/ui";
+import { Badge, Button, Card, Empty, ErrorBox, PageHeader, statusTone, useAction } from "@/components/ui";
 
 const TABS = [
   { key: "", label: "Все" },
@@ -29,11 +29,17 @@ function Progress({ status, stage }: { status: string; stage: string | null }) {
 export default function StudioPage() {
   const [tab, setTab] = useState("");
   const [open, setOpen] = useState<number | null>(null);
+  const { busy, run } = useAction();
   const { data, error, reload } = useApi<any>(`/api/videos?limit=60${tab ? `&status=${tab}` : ""}`, { every: 8000 });
 
   return (
     <>
-      <PageHeader title="Видеостудия" subtitle="Каждое видео проходит путь: сценарий → SEO → рендер → обложка → публикация. Нажмите на строку, чтобы увидеть детали." />
+      <PageHeader title="Видеостудия" subtitle="Каждое видео проходит путь: сценарий → SEO → рендер → обложка → публикация. Нажмите на строку, чтобы увидеть детали." actions={
+          <Button variant="danger" busy={busy === "wipe"} onClick={() => { if (confirm("Удалить ВСЕ видео, которые ещё не опубликованы? Опубликованные на YouTube останутся.")) run("wipe", () => api("/api/videos/delete-all", { method: "POST" }).then((r) => { reload(); return r; }), "Видео удалены"); }}>
+            Удалить все видео
+          </Button>
+        }
+      />
       <div className="mb-3 flex flex-wrap gap-1">
         {TABS.map((t) => (
           <button key={t.label} onClick={() => setTab(t.key)} className={`rounded-lg px-3 py-1.5 text-sm ${tab === t.key ? "bg-brand/25 text-white" : "text-muted hover:bg-white/5 hover:text-ink"}`}>{t.label}</button>

@@ -143,6 +143,33 @@ def cancel_video(video_id: int, db: Session = Depends(get_db)):
     return {"ok": True}
 
 
+@router.post("/videos/delete-all")
+def delete_all_videos(db: Session = Depends(get_db)):
+    """Remove every video that is not on YouTube yet (records and files). Published videos stay."""
+    rows = db.execute(select(Video).where(Video.status.not_in([PUBLISHED, PUBLISHING]))).scalars().all()
+    storage = get_storage()
+    n = 0
+    for v in rows:
+        if v.publication is not None and v.publication.youtube_video_id:
+            continue
+        keys = {k for k in (v.video_key, v.subtitle_key, v.thumbnail_key, f"videos/{v.id}/frame.jpg") if k}
+        if v.publication is not None:
+            db.delete(v.publication)
+            db.flush()
+        if v.idea is not None:
+            v.idea.status = "rejected"
+        db.delete(v)
+        db.commit()
+        n += 1
+        for k in keys:
+            try:
+                storage.delete(k)
+            except Exception:
+                pass
+    log_event("api", f"owner removed all unpublished videos ({n})")
+    return {"ok": True, "deleted": n}
+
+
 @router.delete("/videos/{video_id}")
 def delete_video(video_id: int, from_youtube: bool = Query(False), db: Session = Depends(get_db)):
     """Remove a video from the manager: record, files and any pending upload.

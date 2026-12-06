@@ -51,6 +51,22 @@ def add_idea(body: dict[str, Any] = Body(...), db: Session = Depends(get_db)):
     return idea_dict(idea)
 
 
+@router.post("/ideas/delete-all")
+def delete_all_ideas(db: Session = Depends(get_db)):
+    """Remove every idea that has no video (ideas of kept videos stay because the video points to them)."""
+    used = {i for (i,) in db.execute(select(Video.idea_id).where(Video.idea_id.is_not(None))).all()}
+    rows = db.execute(select(Idea)).scalars().all()
+    n = 0
+    for idea in rows:
+        if idea.id in used:
+            continue
+        db.delete(idea)
+        n += 1
+    db.commit()
+    log_event("director", f"owner removed all ideas ({n})")
+    return {"ok": True, "deleted": n}
+
+
 @router.patch("/ideas/{idea_id}")
 def update_idea(idea_id: int, body: dict[str, Any] = Body(...), db: Session = Depends(get_db)):
     idea = db.get(Idea, idea_id)

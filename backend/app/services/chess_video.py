@@ -2,7 +2,7 @@
 
 Format (modelled on news-style chess Shorts): player cards -> every move animated on a board with the last move
 highlighted -> "find the mate" puzzle with a 3-2-1 countdown when the game ends in checkmate -> result card with a
-question for the comments. Sound: piece knocks + a soft pad. Games come from Lichess (live tournament broadcasts, then
+question for the comments. Sound: music only (no voice, no effects). Games come from Lichess (live tournament broadcasts, then
 top players' games); a few classic games are the offline fallback. Everything is drawn here with Pillow and piped to FFmpeg.
 """
 from __future__ import annotations
@@ -616,16 +616,6 @@ class Plan:
 
 
 # --------------------------------------------------------------------------- audio + encode
-def _knock(dst: Path) -> None:
-    """A short wooden "tok" of a piece landing on the board (synthetic, royalty-free)."""
-    ff.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
-            "-f", "lavfi", "-i", "anoisesrc=d=0.12:c=pink:r=44100:a=0.9",
-            "-f", "lavfi", "-i", "aevalsrc=exprs='0.8*sin(2*PI*210*t)*exp(-38*t)':d=0.12:s=44100",
-            "-filter_complex", "[0]highpass=f=500,lowpass=f=3500,afade=t=out:st=0.02:d=0.1[n];[n][1]amix=inputs=2:normalize=0,"
-                               "volume=1.6,alimiter=limit=0.9,aformat=sample_rates=44100:channel_layouts=stereo[k]",
-            "-map", "[k]", "-t", "0.12", str(dst)], 60)
-
-
 def encode(plan: Plan, work: Path, out: Path, music_on: bool, music_volume: float, video_id: int, max_bytes: int) -> None:
     audio_inputs: list[Path] = []
     try:
@@ -635,23 +625,14 @@ def encode(plan: Plan, work: Path, out: Path, music_on: bool, music_volume: floa
             audio_inputs.append(m)
     except Exception as e:
         log.warning("music skipped: %s", e)
-    sfx = None
-    try:
-        k = work / "knock.wav"
-        _knock(k)
-        track = work / "sfx.wav"
-        times = list(plan.knocks)
-        if ff.make_sfx_track(track, k, times, plan.total):
-            sfx = track
-    except Exception as e:
-        log.warning("piece sounds skipped: %s", e)
+    sfx = None  # no piece sounds and no voice: the video carries only music, like the reference Shorts
     cmd = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
            "-r", str(FPS), "-i", "-"]
     chains, labels = [], []
     idx = 1
     if audio_inputs:
         cmd += ["-i", str(audio_inputs[0])]
-        chains.append(f"[{idx}:a]volume={music_volume * 1.3:.3f},afade=t=out:st={max(0.0, plan.total - 1.5):.2f}:d=1.5[m]")
+        chains.append(f"[{idx}:a]volume={max(music_volume, 0.25):.3f},afade=t=out:st={max(0.0, plan.total - 1.5):.2f}:d=1.5[m]")
         labels.append("[m]")
         idx += 1
     if sfx:
