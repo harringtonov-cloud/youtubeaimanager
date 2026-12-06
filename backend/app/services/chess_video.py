@@ -564,16 +564,15 @@ def _result_icon(d, cx: float, cy: float, kind: str) -> None:
         pts = [(-16, 11), (-18, -11), (-8, -1), (0, -15), (8, -1), (18, -11), (16, 11)]
         d.polygon([(cx + x, cy + y) for x, y in pts], fill=white)
         d.rectangle([cx - 16, cy + 12, cx + 16, cy + 17], fill=white)
-    elif kind == "loss":   # cross
-        d.line([cx - 14, cy - 14, cx + 14, cy + 14], fill=white, width=8)
-        d.line([cx - 14, cy + 14, cx + 14, cy - 14], fill=white, width=8)
-    else:   # equals sign
-        d.rectangle([cx - 15, cy - 13, cx + 15, cy - 5], fill=white)
-        d.rectangle([cx - 15, cy + 5, cx + 15, cy + 13], fill=white)
+    elif kind == "loss":   # white flag
+        d.line([cx - 11, cy - 17, cx - 11, cy + 18], fill=white, width=5)
+        d.polygon([(cx - 9, cy - 16), (cx + 17, cy - 10), (cx + 7, cy - 1), (cx + 17, cy + 7), (cx - 9, cy + 8)], fill=white)
+    else:   # half a point
+        _text(d, (cx, cy + 1), "\u00bd", 44, (255, 255, 255), stroke=1)
 
 
 def result_marks(board: dict[int, str], result: str) -> dict[int, str]:
-    """Crown on the winner's king, cross on the loser's king, '=' on both kings after a draw."""
+    """Crown on the winner's king, flag on the loser's king, '=' on both kings after a draw."""
     wk = next((sq for sq, s in board.items() if s == "K"), None)
     bk = next((sq for sq, s in board.items() if s == "k"), None)
     if result == "1-0":
