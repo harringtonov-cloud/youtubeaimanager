@@ -151,3 +151,11 @@ def test_event_title_and_texts_follow_the_channel_language():
     assert cv.event_title("", "uz") == "SHAXMAT" and cv.event_title("Tata Steel Masters", "en") == "Tata Steel Masters"
     t = cv.TEXT[cv._lang("uz")]
     assert t["cta"] == "LAYK VA OBUNA" and "Izohda" in t["ask"] and cv.result_phrase("1/2-1/2", "uz") == "DURANG"
+
+
+def test_result_marks_for_win_loss_draw():
+    board = {4: "K", 60: "k", 0: "R"}
+    assert cv.result_marks(board, "1-0") == {4: "win", 60: "loss"}
+    assert cv.result_marks(board, "0-1") == {4: "loss", 60: "win"}
+    assert cv.result_marks(board, "1/2-1/2") == {4: "draw", 60: "draw"}
+    assert cv.result_marks(board, "*") == {}

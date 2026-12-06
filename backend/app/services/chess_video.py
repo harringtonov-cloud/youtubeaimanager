@@ -508,7 +508,8 @@ LABEL_SYMBOL = {"brilliant": "!!", "great": "!", "inaccuracy": "?!", "mistake": 
 
 
 def board_image(pieces: dict[int, str], last: Optional[tuple[int, int]] = None, skip: Optional[set[int]] = None,
-                arrow: bool = True, check_sq: Optional[int] = None, badge: Optional[tuple[int, str]] = None):
+                arrow: bool = True, check_sq: Optional[int] = None, badge: Optional[tuple[int, str]] = None,
+                marks: Optional[dict[int, str]] = None):
     from PIL import Image, ImageDraw
 
     img = Image.new("RGB", (SQ * 8, SQ * 8))
@@ -539,6 +540,9 @@ def board_image(pieces: dict[int, str], last: Optional[tuple[int, int]] = None, 
             continue
         x, y = _sq_xy(sq)
         _draw_piece(img, sym, x + SQ / 2, y + SQ / 2)
+    for sq, kind in (marks or {}).items():  # game result icons on the kings: crown = win, X = loss, = draw
+        x, y = _sq_xy(sq)
+        _result_icon(d, min(x + SQ - 12, SQ * 8 - 35), y + 14 if y + 14 > 35 else 35, kind)
     if badge and badge[1] in LABEL_SYMBOL:  # move quality mark (round, with shadow) on the corner of the destination square
         x, y = _sq_xy(badge[0])
         r = 31
@@ -548,6 +552,39 @@ def board_image(pieces: dict[int, str], last: Optional[tuple[int, int]] = None, 
         sym = LABEL_SYMBOL[badge[1]]
         _text(d, (bx, by + 1), sym, 40 if len(sym) < 2 else 36, (255, 255, 255), stroke=1)
     return img
+
+
+def _result_icon(d, cx: float, cy: float, kind: str) -> None:
+    r = 31
+    col = {"win": (219, 172, 20), "loss": (202, 52, 49), "draw": (150, 125, 100)}[kind]
+    d.ellipse([cx - r + 2, cy - r + 5, cx + r + 2, cy + r + 5], fill=(0, 0, 0, 110))
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col + (255,))
+    white = (255, 255, 255, 255)
+    if kind == "win":   # crown
+        pts = [(-16, 11), (-18, -11), (-8, -1), (0, -15), (8, -1), (18, -11), (16, 11)]
+        d.polygon([(cx + x, cy + y) for x, y in pts], fill=white)
+        d.rectangle([cx - 16, cy + 12, cx + 16, cy + 17], fill=white)
+    elif kind == "loss":   # cross
+        d.line([cx - 14, cy - 14, cx + 14, cy + 14], fill=white, width=8)
+        d.line([cx - 14, cy + 14, cx + 14, cy - 14], fill=white, width=8)
+    else:   # equals sign
+        d.rectangle([cx - 15, cy - 13, cx + 15, cy - 5], fill=white)
+        d.rectangle([cx - 15, cy + 5, cx + 15, cy + 13], fill=white)
+
+
+def result_marks(board: dict[int, str], result: str) -> dict[int, str]:
+    """Crown on the winner's king, cross on the loser's king, '=' on both kings after a draw."""
+    wk = next((sq for sq, s in board.items() if s == "K"), None)
+    bk = next((sq for sq, s in board.items() if s == "k"), None)
+    if result == "1-0":
+        kinds = {wk: "win", bk: "loss"}
+    elif result == "0-1":
+        kinds = {wk: "loss", bk: "win"}
+    elif result == "1/2-1/2":
+        kinds = {wk: "draw", bk: "draw"}
+    else:
+        return {}
+    return {sq: k for sq, k in kinds.items() if sq is not None}
 
 
 def _fmt_clock(sec: Optional[int]) -> str:
@@ -788,8 +825,9 @@ class Plan:
                 _draw_piece(b, mover, fx + (tx - fx) * e + SQ / 2, fy + (ty - fy) * e + SQ / 2)
                 yield _pil_bytes(self._with_board(chrome_move, b))
             ksq = _king_square(pl["board"], not pl["white"]) if (pl["check"] or pl["mate"]) else None
+            marks = result_marks(pl["board"], self.p.get("result", "*")) if i == n - 1 else None
             final = self._with_board(chrome, board_image(pl["board"], (pl["from"], pl["to"]), check_sq=ksq,
-                                                          badge=(pl["to"], label) if label else None))
+                                                          badge=(pl["to"], label) if label else None, marks=marks))
             key = label in ("brilliant", "blunder", "great") and i >= max(2, n // 4)
             if (self.thumb is None and i >= mid) or (key and not self._thumb_key):
                 self._thumb_key = key
@@ -813,7 +851,8 @@ class Plan:
         d = ImageDraw.Draw(img, "RGBA")
         board = board_image(self.before, None, arrow=False)
         img.paste(board, (BX, BY))
-        d.rectangle([0, BY, W, BY + 960], fill=(0, 0, 0, 120))
+        d.rectangle([0, BY, W, BY + 960], fill=(0, 0, 0, 80))
+        d.rectangle([0, BY + 190, W, BY + 770], fill=(0, 0, 0, 200))
         _text(d, (W // 2, BY + 330), info["white"].upper(), _fit(d, info["white"].upper(), 84, 940), (255, 255, 255), stroke=4)
         _text(d, (W // 2, BY + 480), t["vs"].upper(), 60, (255, 200, 80), stroke=3)
         _text(d, (W // 2, BY + 630), info["black"].upper(), _fit(d, info["black"].upper(), 84, 940), (255, 255, 255), stroke=4)
@@ -847,8 +886,8 @@ class Plan:
         score = {"1-0": "1 - 0", "0-1": "0 - 1"}.get(res, "\u00bd - \u00bd")
         img = _chrome(self.p, self.lang, "", "", header=event_title(self.p.get("event") or "", self.lang))
         d = ImageDraw.Draw(img, "RGBA")
-        img.paste(board_image(prev, last, arrow=False), (BX, BY))
-        d.rectangle([0, BY, W, BY + 960], fill=(0, 0, 0, 205))
+        img.paste(board_image(prev, last, arrow=False, marks=result_marks(prev, res)), (BX, BY))
+        d.rectangle([0, BY, W, BY + 960], fill=(0, 0, 0, 120))
         _text(d, (W // 2, BY + 300), score, 170, (255, 255, 255), stroke=5)
         _text(d, (W // 2, BY + 470), result_phrase(res, self.lang), 72, (255, 200, 80), stroke=3)
         _text(d, (W // 2, BY + 660), t["ask"], _fit(d, t["ask"], 50, 900), (255, 255, 255), stroke=3)
