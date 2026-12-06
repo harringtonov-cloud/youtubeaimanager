@@ -84,6 +84,11 @@ jobs:
               || { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fonts-dejavu-core fonts-liberation; }
           fi
           ffmpeg -version | head -1
+          # chess engine for move reviews (brilliant / mistake / blunder); optional, videos work without it
+          if ! command -v stockfish >/dev/null && [ ! -x /usr/games/stockfish ]; then
+            sudo apt-get install -y -qq --no-install-recommends stockfish \
+              || { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends stockfish; } || true
+          fi
 
       - run: pip install -r requirements.txt
         if: steps.gate.outputs.skip != 'true'

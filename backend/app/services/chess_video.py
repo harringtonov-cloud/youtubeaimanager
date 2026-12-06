@@ -36,8 +36,8 @@ W, H, FPS = 1080, 1920, 30
 SQ = 120
 BX, BY = 60, 520                      # board top-left (board is 960x960)
 INTRO_S, OUTRO_S, PUZZLE_S = 2.4, 3.6, 3.2
-TARGET_MOVES_S = 27.0                 # time given to the moves of the game
-MAX_SHOWN_PLIES = 64
+TARGET_MOVES_S = 24.0                 # time given to the moves of the game
+MAX_SHOWN_PLIES = 56
 SLIDE_FRAMES = 6
 LIGHT, DARK = (240, 217, 181), (181, 136, 99)
 FONTS = ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
@@ -173,7 +173,7 @@ def fetch_candidates() -> list:
             break
     if not [g for g in out if _avg_elo(g) >= MIN_AVG_ELO]:
         for user in TOP_PLAYERS[:3]:
-            pgn = _get(f"https://lichess.org/api/games/user/{user}?max=8&finished=true&moves=true&tags=true"
+            pgn = _get(f"https://lichess.org/api/games/user/{user}?max=8&finished=true&moves=true&tags=true&clocks=true&evals=true"
                        "&perfType=rapid,classical,blitz", "application/x-chess-pgn", 40)
             if pgn:
                 out += [g for g in _read_games(pgn, 8) if _usable(g)]
@@ -210,7 +210,7 @@ def game_key(g) -> str:
 def game_to_payload(g) -> dict:
     import chess.pgn
 
-    exp = chess.pgn.StringExporter(headers=False, variations=False, comments=False)
+    exp = chess.pgn.StringExporter(headers=False, variations=False, comments=True)
     moves = g.accept(exp)
     h = g.headers
     return {"pgn": moves, "white": _nice(h.get("White", "White")), "black": _nice(h.get("Black", "Black")),
@@ -277,7 +277,10 @@ def build_plies(pgn_moves: str) -> list[dict]:
         raise ValueError("no game in PGN")
     board = game.board()
     out: list[dict] = []
-    for mv in game.mainline_moves():
+    for node in game.mainline():
+        mv = node.move
+        fen = board.fen()
+        clock = node.clock()
         san = board.san(mv)
         piece = board.piece_at(mv.from_square)
         captured = board.piece_at(mv.to_square)
@@ -291,7 +294,8 @@ def build_plies(pgn_moves: str) -> list[dict]:
         out.append({"san": san, "from": mv.from_square, "to": mv.to_square, "piece": piece.symbol(),
                     "captured": captured.symbol() if captured else None, "white": white, "no": no,
                     "check": board.is_check(), "mate": board.is_checkmate(), "castle": castle,
-                    "promo": mv.promotion is not None, "board": board_map})
+                    "promo": mv.promotion is not None, "board": board_map, "fen": fen,
+                    "clock": int(clock) if clock is not None else None})
     if not out:
         raise ValueError("empty game")
     return out
@@ -333,6 +337,18 @@ def write_script(db: Session, video: Video) -> None:
         "voiceover": summary, "word_count": len(summary.split()), "language": s.language,
         "chess": {k: p[k] for k in ("pgn", "white", "black", "white_elo", "black_elo", "result", "event", "round", "date")},
     }
+    try:  # engine review: evaluation, move labels (brilliant / mistake / blunder ...) and short explanations
+        from . import chess_analysis
+
+        analysis = chess_analysis.analyze(p["pgn"])
+        if analysis and len(analysis) == len(plies):
+            script["chess"]["analysis"] = analysis
+            script["chess"]["notes"] = chess_analysis.explain(plies, analysis, L, [pl["fen"] for pl in plies])
+        else:
+            log_event("scriptwriter", "chess review unavailable (no Stockfish and no evaluations in the game)",
+                      level="WARNING", video_id=video.id)
+    except Exception as e:
+        log_event("scriptwriter", f"chess review failed: {e}", level="WARNING", video_id=video.id)
     video.script = script
     video.content_hash = fingerprint(p["pgn"])[:60]
     db.commit()
@@ -381,16 +397,63 @@ def _sq_xy(sq: int) -> tuple[int, int]:
     return f * SQ, (7 - r) * SQ
 
 
+# Piece silhouettes in a 100x100 box centred on (0, 0); drawn with outline so both colours read clearly.
+_BASE = ("rect", -32, 28, 32, 40)
+SHAPES = {
+    "p": [("circle", 0, -20, 13), ("poly", [(-9, -9), (9, -9), (16, 28), (-16, 28)]), ("rect", -20, 24, 20, 30), _BASE],
+    "r": [("poly", [(-26, -40), (-14, -40), (-14, -30), (-5, -30), (-5, -40), (5, -40), (5, -30), (14, -30), (14, -40),
+                    (26, -40), (26, -22), (18, -14), (18, 22), (26, 28), (-26, 28), (-18, 22), (-18, -14), (-26, -22)]),
+          _BASE],
+    "n": [("poly", [(-28, 30), (-22, 6), (-6, -8), (-32, -14), (-26, -28), (-6, -40), (4, -46), (10, -36), (26, -16),
+                    (30, 30)]), ("circle", -4, -26, 3.5), _BASE],
+    "b": [("circle", 0, -42, 6), ("ellipse", -15, -36, 15, 12), ("poly", [(-13, 8), (13, 8), (20, 28), (-20, 28)]),
+          ("rect", -18, 24, 18, 30), _BASE],
+    "q": [("poly", [(-30, -26), (-18, 4), (-14, -30), (-6, 2), (0, -38), (6, 2), (14, -30), (18, 4), (30, -26), (22, 28),
+                    (-22, 28)]), ("circle", -30, -30, 5), ("circle", -14, -34, 5), ("circle", 0, -42, 5),
+          ("circle", 14, -34, 5), ("circle", 30, -30, 5), _BASE],
+    "k": [("rect", -4, -46, 4, -24), ("rect", -12, -38, 12, -31), ("poly", [(-14, -22), (14, -22), (26, -6), (20, 28),
+                                                                         (-20, 28), (-26, -6)]), _BASE],
+}
+PIECE_SCALE = 1.05
+
+
 def _draw_piece(d, sym: str, cx: float, cy: float):
     white = sym.isupper()
-    g = GLYPH[sym.lower()]
-    fill, edge = ((255, 255, 255), (30, 30, 30)) if white else ((24, 24, 28), (225, 225, 225))
-    d.text((cx, cy + 4), g, font=_font(104, pieces=True), fill=fill, anchor="mm", stroke_width=3 if white else 2,
-           stroke_fill=edge)
+    fill, edge = ((252, 252, 252), (25, 25, 30)) if white else ((38, 38, 46), (240, 240, 240))
+    k = PIECE_SCALE
+    ew = 4 if white else 3
+    for part in SHAPES[sym.lower()]:
+        kind = part[0]
+        if kind == "poly":
+            pts = [(cx + x * k, cy + y * k) for x, y in part[1]]
+            d.polygon(pts, fill=fill)
+            d.line(pts + [pts[0]], fill=edge, width=ew, joint="curve")
+        elif kind == "rect":
+            box = [cx + part[1] * k, cy + part[2] * k, cx + part[3] * k, cy + part[4] * k]
+            d.rectangle(box, fill=fill, outline=edge, width=ew - 1)
+        elif kind == "circle":
+            x, y, r = part[1], part[2], part[3]
+            if r < 4:   # the knight's eye: opposite colour
+                d.ellipse([cx + (x - r) * k, cy + (y - r) * k, cx + (x + r) * k, cy + (y + r) * k], fill=edge)
+            else:
+                d.ellipse([cx + (x - r) * k, cy + (y - r) * k, cx + (x + r) * k, cy + (y + r) * k], fill=fill,
+                          outline=edge, width=ew - 1)
+        elif kind == "ellipse":
+            x, y, rx, ry = part[1], part[2], part[3], part[4]
+            d.ellipse([cx + (x - rx) * k, cy + (y - ry) * k, cx + (x + rx) * k, cy + (y + ry) * k], fill=fill,
+                      outline=edge, width=ew - 1)
+
+
+from .chess_analysis import LABEL_TEXT as LABEL_TEXT_ALL  # noqa: E402
+
+
+LABEL_COLOR = {"brilliant": (26, 188, 200), "great": (96, 150, 240), "inaccuracy": (230, 190, 60),
+               "mistake": (240, 150, 40), "blunder": (225, 60, 60), "mate": (130, 200, 90)}
+LABEL_SYMBOL = {"brilliant": "!!", "great": "!", "inaccuracy": "?!", "mistake": "?", "blunder": "??", "mate": "#"}
 
 
 def board_image(pieces: dict[int, str], last: Optional[tuple[int, int]] = None, skip: Optional[set[int]] = None,
-                arrow: bool = True, check_sq: Optional[int] = None):
+                arrow: bool = True, check_sq: Optional[int] = None, badge: Optional[tuple[int, str]] = None):
     from PIL import Image, ImageDraw
 
     img = Image.new("RGB", (SQ * 8, SQ * 8))
@@ -421,23 +484,68 @@ def board_image(pieces: dict[int, str], last: Optional[tuple[int, int]] = None, 
             continue
         x, y = _sq_xy(sq)
         _draw_piece(d, sym, x + SQ / 2, y + SQ / 2)
+    if badge and badge[1] in LABEL_SYMBOL:  # move quality mark on the corner of the destination square
+        x, y = _sq_xy(badge[0])
+        bx, by = min(x + SQ - 4, SQ * 8 - 32), y + 6
+        d.ellipse([bx - 30, by - 4, bx + 26, by + 52], fill=LABEL_COLOR[badge[1]] + (255,), outline=(255, 255, 255, 255), width=3)
+        _text(d, (bx - 2, by + 24), LABEL_SYMBOL[badge[1]], 34 if len(LABEL_SYMBOL[badge[1]]) < 2 else 28, (255, 255, 255))
     return img
 
 
-def _card(d, y: int, name: str, elo: int, white: bool, active: bool, lang: str):
+def _fmt_clock(sec: Optional[int]) -> str:
+    if sec is None:
+        return ""
+    h, rem = divmod(max(0, int(sec)), 3600)
+    m, s_ = divmod(rem, 60)
+    return f"{h}:{m:02d}:{s_:02d}" if h else f"{m}:{s_:02d}"
+
+
+def _eval_bar(d, cp: Optional[float]) -> None:
+    """Thin advantage bar left of the board: white share grows from the bottom."""
+    from .chess_analysis import win_pct
+
+    share = 0.5 if cp is None else win_pct(cp) / 100
+    x0, x1, y0, y1 = 16, 44, BY, BY + 960
+    d.rounded_rectangle([x0, y0, x1, y1], 8, fill=(30, 30, 36, 255), outline=(255, 255, 255, 90), width=2)
+    top = y1 - int((y1 - y0) * share)
+    d.rounded_rectangle([x0, top, x1, y1], 8, fill=(245, 245, 245, 255))
+    d.line([x0, (y0 + y1) // 2, x1, (y0 + y1) // 2], fill=(255, 140, 0, 200), width=2)
+
+
+def _card(d, y: int, name: str, elo: int, white: bool, active: bool, lang: str, clock: Optional[int] = None):
     t = TEXT[lang]
     d.rounded_rectangle([BX, y, BX + 960, y + 130], 26, fill=(255, 255, 255, 38 if active else 18),
                         outline=(255, 255, 255, 120) if active else None, width=3)
     d.ellipse([BX + 28, y + 36, BX + 86, y + 94], fill=(250, 250, 250) if white else (20, 20, 24), outline=(200, 200, 200), width=3)
-    size = _fit(d, name, 54, 640)
+    size = _fit(d, name, 52, 520 if clock is not None else 640)
     _text(d, (BX + 112, y + 52), name, size, anchor="lm")
-    _text(d, (BX + 112, y + 100), t["white"] if white else t["black"], 26, (170, 190, 230), anchor="lm")
+    sub = t["white"] if white else t["black"]
     if elo:
-        _text(d, (BX + 930, y + 65), str(elo), 48, (120, 220, 255), anchor="rm")
+        sub += f"  \u2022  {elo}"
+    _text(d, (BX + 112, y + 100), sub, 28, (170, 190, 230), anchor="lm")
+    if clock is not None:   # chess clock of this player
+        low = clock < 30
+        d.rounded_rectangle([BX + 690, y + 22, BX + 940, y + 108], 16, fill=(235, 235, 235, 255) if active else (60, 62, 74, 255))
+        _text(d, (BX + 815, y + 66), _fmt_clock(clock), 54, (200, 30, 30) if low and active else ((20, 20, 24) if active else (225, 225, 225)))
+
+
+def _wrap(d, text: str, size: int, max_w: int, lines: int = 2) -> list[str]:
+    words, out, cur = text.split(), [], ""
+    for w in words:
+        trial = (cur + " " + w).strip()
+        if d.textlength(trial, font=_font(size)) <= max_w or not cur:
+            cur = trial
+        else:
+            out.append(cur)
+            cur = w
+    if cur:
+        out.append(cur)
+    return out[:lines]
 
 
 def _chrome(info: dict, lang: str, caption: str = "", sub: str = "", turn_white: Optional[bool] = None,
-            header: Optional[str] = None, bg=None):
+            header: Optional[str] = None, bg=None, clocks: Optional[dict] = None, label: str = "", note: str = "",
+            cp: Optional[float] = None, show_eval: bool = False):
     from PIL import Image, ImageDraw
 
     img = (bg or _bg()).copy()
@@ -446,12 +554,27 @@ def _chrome(info: dict, lang: str, caption: str = "", sub: str = "", turn_white:
     _text(d, (W // 2, 120), title.upper()[:34], _fit(d, title.upper()[:34], 52, 940), (255, 200, 80))
     if info.get("round"):
         _text(d, (W // 2, 190), {"ru": f"ТУР {info['round']}", "uz": f"{info['round']}-TUR"}.get(lang, f"ROUND {info['round']}"), 36, (170, 190, 230))
-    _card(d, 330, info["black"], info.get("black_elo", 0), False, turn_white is False, lang)
-    _card(d, 1500, info["white"], info.get("white_elo", 0), True, turn_white is True, lang)
+    clocks = clocks or {}
+    _card(d, 330, info["black"], info.get("black_elo", 0), False, turn_white is False, lang, clocks.get(False))
+    _card(d, 1500, info["white"], info.get("white_elo", 0), True, turn_white is True, lang, clocks.get(True))
+    if show_eval:
+        _eval_bar(d, cp)
+    y = 1700
     if caption:
-        _text(d, (W // 2, 1730), caption, _fit(d, caption, 78, 960), (255, 255, 255), stroke=3)
-    if sub:
-        _text(d, (W // 2, 1820), sub, _fit(d, sub, 40, 960), (255, 210, 120))
+        _text(d, (W // 2, y), caption, _fit(d, caption, 72, 960), (255, 255, 255), stroke=3)
+        y += 64
+    if label:  # move verdict, in its colour
+        col = LABEL_COLOR.get(label, (255, 210, 120))
+        txt = (sub or "")
+        _text(d, (W // 2, y), txt, _fit(d, txt, 56, 960), col, stroke=3)
+        y += 56
+    elif sub:
+        _text(d, (W // 2, y), sub, _fit(d, sub, 40, 960), (255, 210, 120))
+        y += 48
+    if note:
+        for line in _wrap(d, note, 38, 940, 2):
+            _text(d, (W // 2, y + 8), line, 38, (235, 240, 255), stroke=2)
+            y += 46
     return img
 
 
@@ -509,11 +632,34 @@ class Plan:
             self.skipped = len(plies) - MAX_SHOWN_PLIES
             self.before = dict(plies[self.skipped - 1]["board"])
             self.shown = plies[self.skipped:]
+        self.analysis = payload.get("analysis") or []
+        if len(self.analysis) != len(plies):
+            self.analysis = []
+        self.notes = payload.get("notes") or {}
+        self.clocks0: dict[bool, Optional[int]] = {True: None, False: None}
+        for pl in plies[:self.skipped]:
+            if pl["clock"] is not None:
+                self.clocks0[pl["white"]] = pl["clock"]
         self.per = min(0.7, max(0.3, TARGET_MOVES_S / len(self.shown)))
         self.puzzle = bool(self.shown[-1]["mate"]) and len(self.shown) >= 2
         self.knocks: list[float] = []
         self.thumb: Optional[bytes] = None
+        self._thumb_key = False
         self._timeline()
+
+    def info_at(self, i: int) -> tuple[str, str, float]:
+        """(label, note, cp white pov) for the i-th shown ply."""
+        g = self.skipped + i
+        if not self.analysis:
+            return "", "", None
+        a = self.analysis[g]
+        return a["label"], self.notes.get(str(g), ""), a["cp"]
+
+    def dur(self, i: int) -> float:
+        """Seconds a move stays on screen: key moves are held long enough to read the explanation."""
+        label, note, _ = self.info_at(i)
+        extra = 2.0 if note else (0.6 if label in ("inaccuracy", "great", "brilliant", "mistake", "blunder") else 0.0)
+        return self.per + extra
 
     def _timeline(self) -> None:
         t = INTRO_S
@@ -521,7 +667,7 @@ class Plan:
             if self.puzzle and i == len(self.shown) - 1:
                 t += PUZZLE_S
             self.knocks.append(round(t + SLIDE_FRAMES / FPS, 2))
-            t += self.per
+            t += self.dur(i)
         self.moves_end = t
         self.total = t + OUTRO_S
 
@@ -553,12 +699,26 @@ class Plan:
         last: Optional[tuple[int, int]] = None
         n = len(self.shown)
         mid = max(0, int(n * 0.6))
+        clocks = dict(self.clocks0)
+        prev_cp: Optional[float] = None if not self.analysis else (
+            self.analysis[self.skipped - 1]["cp"] if self.skipped else 0.2 * 100)
         for i, pl in enumerate(self.shown):
             if self.puzzle and i == n - 1:
-                yield from self._puzzle_gen(prev, last, pl)
+                yield from self._puzzle_gen(prev, last, pl, dict(clocks))
             cap, sub = _ply_caption(pl, self.lang)
-            chrome = _chrome(info, self.lang, cap, sub, turn_white=pl["white"])
-            frames_total = max(SLIDE_FRAMES + 2, round(self.per * FPS))
+            label, note, cp = self.info_at(i)
+            if pl["clock"] is not None:
+                clocks[pl["white"]] = pl["clock"]
+            show_eval = bool(self.analysis)
+            if label in LABEL_TEXT_ALL[self.lang] and label != "mate":
+                sub = f"{LABEL_SYMBOL[label]}  {LABEL_TEXT_ALL[self.lang][label]}"
+            else:
+                label = "mate" if label == "mate" else ""
+            chrome_move = _chrome(info, self.lang, cap, "", turn_white=pl["white"], clocks=dict(clocks), cp=prev_cp,
+                                  show_eval=show_eval)
+            chrome = _chrome(info, self.lang, cap, sub, turn_white=pl["white"], clocks=dict(clocks), label=label,
+                             note=note, cp=cp, show_eval=show_eval)
+            frames_total = max(SLIDE_FRAMES + 2, round(self.dur(i) * FPS))
             # slide
             mover = pl["piece"]
             base_board = board_image(prev, last, skip={pl["from"]}, arrow=False)
@@ -568,10 +728,13 @@ class Plan:
                 e = _ease(k / SLIDE_FRAMES)
                 b = base_board.copy()
                 _draw_piece(ImageDraw.Draw(b), mover, fx + (tx - fx) * e + SQ / 2, fy + (ty - fy) * e + SQ / 2)
-                yield _pil_bytes(self._with_board(chrome, b))
+                yield _pil_bytes(self._with_board(chrome_move, b))
             ksq = _king_square(pl["board"], not pl["white"]) if (pl["check"] or pl["mate"]) else None
-            final = self._with_board(chrome, board_image(pl["board"], (pl["from"], pl["to"]), check_sq=ksq))
-            if self.thumb is None and i >= mid:
+            final = self._with_board(chrome, board_image(pl["board"], (pl["from"], pl["to"]), check_sq=ksq,
+                                                          badge=(pl["to"], label) if label else None))
+            key = label in ("brilliant", "blunder", "great") and i >= max(2, n // 4)
+            if (self.thumb is None and i >= mid) or (key and not self._thumb_key):
+                self._thumb_key = key
                 buf = io.BytesIO()
                 final.save(buf, "JPEG", quality=88)
                 self.thumb = buf.getvalue()
@@ -579,7 +742,7 @@ class Plan:
             raw = _pil_bytes(final)
             for _ in range(hold_frames):
                 yield raw
-            prev, last = pl["board"], (pl["from"], pl["to"])
+            prev, last, prev_cp = pl["board"], (pl["from"], pl["to"]), cp
         # ---- outro
         yield from self._outro(prev, last)
 
@@ -600,13 +763,13 @@ class Plan:
             _text(d, (W // 2, 1730), t["key"], 64, (255, 255, 255), stroke=3)
         return img
 
-    def _puzzle_gen(self, prev, last, pl) -> Iterator[bytes]:
+    def _puzzle_gen(self, prev, last, pl, clocks=None) -> Iterator[bytes]:
         """Position before the mating move: "find the mate" with a 3-2-1 countdown."""
         from PIL import ImageDraw
 
         t = TEXT[self.lang]
         turn = t["to_move"] if pl["white"] else t["black_to_move"]
-        chrome = _chrome(self.p, self.lang, t["find"], turn, turn_white=pl["white"])
+        chrome = _chrome(self.p, self.lang, t["find"], turn, turn_white=pl["white"], clocks=clocks)
         board = board_image(prev, last, arrow=False)
         base = self._with_board(chrome, board)
         steps = [("3", 1.0), ("2", 1.0), ("1", 1.0), ("", PUZZLE_S - 3.0)]
@@ -636,13 +799,52 @@ class Plan:
         yield from self._hold(img, OUTRO_S)
 
 
+# --------------------------------------------------------------------------- music
+# (bpm, bass root Hz, arpeggio notes Hz): dark, driving tracks in the style of chess news Shorts. Synthesised here, so
+# they are original and royalty-free; one is picked per video.
+MUSIC_STYLES = [
+    (132, 55.0, (220.0, 261.6, 329.6, 261.6)),     # A minor
+    (120, 49.0, (196.0, 233.1, 293.7, 233.1)),     # G minor
+    (140, 58.3, (233.1, 277.2, 349.2, 277.2)),     # Bb minor
+    (126, 41.2, (164.8, 196.0, 246.9, 196.0)),     # E minor
+]
+
+
+def make_chess_music(dst: Path, duration: float, variant: int = 0) -> None:
+    bpm, root, arp = MUSIC_STYLES[variant % len(MUSIC_STYLES)]
+    B = 60.0 / bpm
+    d = f"{duration + 1:.2f}"
+    f0, f1, f2, f3 = arp
+    n = f"mod(floor(t*2/{B:.5f}),4)"
+    freq = f"if(eq({n},0),{f0},if(eq({n},1),{f1},if(eq({n},2),{f2},{f3})))"
+    kick = f"0.9*sin(2*PI*{root * 1.0:.2f}*mod(t,{B:.5f})*(1+2.2*exp(-28*mod(t,{B:.5f}))))*exp(-7*mod(t,{B:.5f}))"
+    hat = f"0.55*(random(0)*2-1)*exp(-55*mod(t+{B / 2:.5f},{B:.5f}))"
+    bass = f"0.5*sin(2*PI*{root:.2f}*t)*(0.55+0.45*exp(-2.5*mod(t,{2 * B:.5f})))"
+    arpe = (f"0.32*(sin(2*PI*({freq})*t)+0.35*sin(4*PI*({freq})*t))*exp(-5*mod(t,{B / 2:.5f}))"
+            f"*(0.6+0.4*sin(2*PI*t/{8 * B:.4f}))")
+    pad = f"0.16*(sin(2*PI*{f0 / 2:.2f}*t)+sin(2*PI*{f2 / 2:.2f}*t)+sin(2*PI*{f1 / 2:.2f}*t))"
+    fade_out = max(0.0, duration - 1.6)
+    ff.run(["ffmpeg", "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", f"aevalsrc='{kick}':d={d}:s=44100",
+            "-f", "lavfi", "-i", f"aevalsrc='{hat}':d={d}:s=44100",
+            "-f", "lavfi", "-i", f"aevalsrc='{bass}':d={d}:s=44100",
+            "-f", "lavfi", "-i", f"aevalsrc='{arpe}':d={d}:s=44100",
+            "-f", "lavfi", "-i", f"aevalsrc='{pad}':d={d}:s=44100",
+            "-filter_complex",
+            "[1:a]highpass=f=6500[h];[2:a]lowpass=f=220[b];[3:a]lowpass=f=3200,aecho=0.7:0.5:180:0.28[a];"
+            "[0:a][h][b][a][4:a]amix=inputs=5:normalize=0,acompressor=threshold=0.35:ratio=3,"
+            f"afade=t=in:d=0.4,afade=t=out:st={fade_out:.2f}:d=1.6,alimiter=limit=0.92,"
+            "aformat=sample_rates=44100:channel_layouts=stereo[m]",
+            "-map", "[m]", "-t", f"{duration:.2f}", str(dst)], 120)
+
+
 # --------------------------------------------------------------------------- audio + encode
 def encode(plan: Plan, work: Path, out: Path, music_on: bool, music_volume: float, video_id: int, max_bytes: int) -> None:
     audio_inputs: list[Path] = []
     try:
         if music_on:
             m = work / "music.wav"
-            ff.make_music(m, plan.total, video_id)
+            make_chess_music(m, plan.total, video_id)
             audio_inputs.append(m)
     except Exception as e:
         log.warning("music skipped: %s", e)
@@ -653,7 +855,7 @@ def encode(plan: Plan, work: Path, out: Path, music_on: bool, music_volume: floa
     idx = 1
     if audio_inputs:
         cmd += ["-i", str(audio_inputs[0])]
-        chains.append(f"[{idx}:a]volume={max(music_volume, 0.25):.3f},afade=t=out:st={max(0.0, plan.total - 1.5):.2f}:d=1.5[m]")
+        chains.append(f"[{idx}:a]volume=0.85,afade=t=out:st={max(0.0, plan.total - 1.5):.2f}:d=1.5[m]")
         labels.append("[m]")
         idx += 1
     if sfx:

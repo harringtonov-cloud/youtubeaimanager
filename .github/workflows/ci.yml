@@ -19,7 +19,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - name: System packages (FFmpeg + fonts)
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fonts-liberation
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core fonts-liberation stockfish
       - run: pip install -r requirements.txt
       - run: python -m compileall -q app alembic
       - name: migrations (upgrade, downgrade one step, upgrade again)

@@ -114,3 +114,26 @@ def test_chess_channel_ignores_leftover_ai_ideas(db):
     db.add(Idea(topic="A vs B", fingerprint="c1", status="approved", source="chess", score=95))
     db.commit()
     assert director._free_idea(db).source == "chess"
+
+
+def test_engine_review_labels_and_clocks():
+    from app.services import chess_analysis as ca
+
+    pgn = ("1. e4 { [%clk 0:03:00] } e5 { [%clk 0:03:00] } 2. Qh5 { [%clk 0:02:58] } Nc6 { [%clk 0:02:57] } "
+           "3. Bc4 { [%clk 0:02:50] } Nf6?? { [%clk 0:02:40] } 4. Qxf7# { [%clk 0:02:30] } 1-0")
+    plies = cv.build_plies(pgn)
+    assert plies[0]["clock"] == 180 and plies[-1]["clock"] == 150 and plies[0]["fen"].startswith("rnbqkbnr")
+    if not ca.find_engine():
+        pytest.skip("stockfish missing")
+    res = ca.analyze(pgn)
+    assert res and len(res) == len(plies)
+    assert res[-1]["label"] == "mate"
+    assert res[5]["label"] in ("blunder", "mistake") and res[5]["best"]   # 3...Nf6?? allows mate in one
+    notes = ca.explain(plies, res, "en", [p["fen"] for p in plies])
+    assert notes and all(isinstance(v, str) and v for v in notes.values())
+
+
+def test_chess_music_is_generated(tmp_path):
+    out = tmp_path / "m.wav"
+    cv.make_chess_music(out, 5, 2)
+    assert out.stat().st_size > 100_000
