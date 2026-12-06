@@ -60,8 +60,16 @@ TEXT = {
 }
 
 
+TEXT["uz"] = {"white": "OQ", "black": "QORA", "to_move": "Oqlar yurishi", "find": "1 YURISHDA MOT TOPING", "mate": "MOT",
+              "check": "Shoh", "castle": "Rokirovka", "promo": "Almashtirish", "takes": "oladi", "draw": "DURANG",
+              "white_wins": "OQLAR YUTDI", "black_wins": "QORALAR YUTDI", "ask": "Kim yaxshi o'ynadi? Izohda yozing",
+              "cta": "LAYK VA OBUNA", "moves": "yurish", "vs": "vs", "key": "Muhim lahzalar", "black_to_move": "Qoralar yurishi"}
+PIECE_NAME["uz"] = {"k": "shoh", "q": "farzin", "r": "ruh", "b": "fil", "n": "ot", "p": "piyoda"}
+
+
 def _lang(code: str) -> str:
-    return "ru" if (code or "").lower().startswith("ru") else "en"
+    c = (code or "").lower()
+    return "ru" if c.startswith("ru") else "uz" if c.startswith("uz") else "en"
 
 
 # --------------------------------------------------------------------------- games
@@ -284,12 +292,14 @@ def _summary(p: dict, plies: list[dict], lang: str) -> str:
     n = (len(plies) + 1) // 2
     res = result_phrase(p["result"], lang).capitalize()
     ev = f" {p['event']}." if p.get("event") else ""
-    if L == "ru":
+    if L == "uz":
+        text = f"{p['white']} va {p['black']}.{ev} {res}, {n} yurish."
+    elif L == "ru":
         text = f"{p['white']} против {p['black']}.{ev} {res}, {n} ходов."
     else:
         text = f"{p['white']} vs {p['black']}.{ev} {res} after {n} moves."
     if plies[-1]["mate"]:
-        text += " Ends in checkmate." if L == "en" else " Партия закончилась матом."
+        text += {"en": " Ends in checkmate.", "ru": " Партия закончилась матом.", "uz": " O'yin mot bilan tugadi."}[L]
     return text
 
 
@@ -424,7 +434,7 @@ def _chrome(info: dict, lang: str, caption: str = "", sub: str = "", turn_white:
     title = header if header is not None else (info.get("event") or "CHESS")
     _text(d, (W // 2, 120), title.upper()[:34], _fit(d, title.upper()[:34], 52, 940), (255, 200, 80))
     if info.get("round"):
-        _text(d, (W // 2, 190), f"ROUND {info['round']}" if lang == "en" else f"ТУР {info['round']}", 36, (170, 190, 230))
+        _text(d, (W // 2, 190), {"ru": f"ТУР {info['round']}", "uz": f"{info['round']}-TUR"}.get(lang, f"ROUND {info['round']}"), 36, (170, 190, 230))
     _card(d, 330, info["black"], info.get("black_elo", 0), False, turn_white is False, lang)
     _card(d, 1500, info["white"], info.get("white_elo", 0), True, turn_white is True, lang)
     if caption:

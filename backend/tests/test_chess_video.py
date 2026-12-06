@@ -101,3 +101,16 @@ def test_publish_immediately_ignores_the_schedule(db, monkeypatch):
     assert publisher.due_videos(db) == []                      # waits for its slot
     update_settings(db, {"publish_immediately": True})
     assert publisher.due_videos(db) == [v.id]                  # published at once
+
+
+def test_chess_channel_ignores_leftover_ai_ideas(db):
+    from app.services import director
+
+    db.add(Idea(topic="Why do cats purr in the dark", fingerprint="old1", status="new", source="director", score=90))
+    db.commit()
+    update_settings(db, {"chess_mode": True})
+    assert director._free_idea(db) is None
+    assert director._pool_size(db) == 0
+    db.add(Idea(topic="A vs B", fingerprint="c1", status="approved", source="chess", score=95))
+    db.commit()
+    assert director._free_idea(db).source == "chess"

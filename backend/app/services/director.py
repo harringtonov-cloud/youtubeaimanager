@@ -246,19 +246,23 @@ def reject_wrong_language(db: Session) -> int:
 
 def _free_idea(db: Session) -> Optional[Idea]:
     """Owner-approved ideas first, then the highest score."""
-    reject_wrong_language(db)
+    if not get_settings(db).chess_mode:
+        reject_wrong_language(db)
+    only_chess = get_settings(db).chess_mode  # a chess channel never takes leftover AI ideas about other things
+    extra = [Idea.source == "chess"] if only_chess else []
     approved = db.execute(
-        select(Idea).where(Idea.status == "approved").order_by(Idea.score.desc(), Idea.created_at).limit(1)
+        select(Idea).where(Idea.status == "approved", *extra).order_by(Idea.score.desc(), Idea.created_at).limit(1)
     ).scalar_one_or_none()
     if approved:
         return approved
     return db.execute(
-        select(Idea).where(Idea.status == "new").order_by(Idea.score.desc(), Idea.created_at).limit(1)
+        select(Idea).where(Idea.status == "new", *extra).order_by(Idea.score.desc(), Idea.created_at).limit(1)
     ).scalar_one_or_none()
 
 
 def _pool_size(db: Session) -> int:
-    return len(db.execute(select(Idea.id).where(Idea.status.in_(["new", "approved"]))).all())
+    extra = [Idea.source == "chess"] if get_settings(db).chess_mode else []
+    return len(db.execute(select(Idea.id).where(Idea.status.in_(["new", "approved"]), *extra)).all())
 
 
 def _taken_times(db: Session, horizon_end: datetime) -> list[datetime]:
