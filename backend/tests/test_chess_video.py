@@ -61,10 +61,27 @@ def test_chess_switch_sets_up_the_channel(db):
     assert "chess" in s.niche and "music only" in s.tone and not s.sfx_enabled and not s.long_videos_enabled
 
 
-def test_delete_all_buttons(client, db):
+def test_delete_all_buttons(client, db):  # unpublished only here; the YouTube call is covered by the published test below
     db.add(Idea(topic="idea to remove", fingerprint="d1", status="new"))
     db.add(Video(title="planned video", status="planned"))
     db.commit()
     assert client.post("/api/videos/delete-all").json()["deleted"] == 1
     assert client.post("/api/ideas/delete-all").json()["deleted"] == 1
+    assert client.get("/api/videos").json()["total"] == 0
+
+
+def test_delete_all_removes_published_from_youtube_too(client, db, monkeypatch):
+    from app.models import Publication
+    from app.services import youtube
+
+    calls = []
+    monkeypatch.setattr(youtube, "api", lambda db_, method, url, params=None, **k: calls.append((method, params)) or {})
+    v = Video(title="live video", status="published")
+    db.add(v)
+    db.commit()
+    db.add(Publication(video_id=v.id, status="published", youtube_video_id="abc123"))
+    db.commit()
+    r = client.post("/api/videos/delete-all").json()
+    assert r["deleted"] == 1 and r["failed"] == 0
+    assert calls == [("DELETE", {"id": "abc123"})]
     assert client.get("/api/videos").json()["total"] == 0

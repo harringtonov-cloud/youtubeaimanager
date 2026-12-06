@@ -145,16 +145,27 @@ def cancel_video(video_id: int, db: Session = Depends(get_db)):
 
 @router.post("/videos/delete-all")
 def delete_all_videos(db: Session = Depends(get_db)):
-    """Remove every video that is not on YouTube yet (records and files). Published videos stay."""
-    rows = db.execute(select(Video).where(Video.status.not_in([PUBLISHED, PUBLISHING]))).scalars().all()
+    """Remove every video of this channel: from the studio and, for published ones, from YouTube as well."""
+    from ..services import youtube
+
+    rows = db.execute(select(Video).where(Video.status != PUBLISHING)).scalars().all()
     storage = get_storage()
-    n = 0
+    n = failed = 0
+    last_error = ""
     for v in rows:
-        if v.publication is not None and v.publication.youtube_video_id:
-            continue
+        pub = v.publication
+        yt_id = pub.youtube_video_id if pub is not None else None
+        if yt_id:
+            try:
+                youtube.api(db, "DELETE", f"{youtube.API}/videos", params={"id": yt_id})
+            except youtube.YouTubeError as e:
+                if e.status != 404:  # 404 = already deleted in YouTube Studio: fine
+                    failed += 1
+                    last_error = str(e)[:200]
+                    continue  # keep the record so the owner can retry
         keys = {k for k in (v.video_key, v.subtitle_key, v.thumbnail_key, f"videos/{v.id}/frame.jpg") if k}
-        if v.publication is not None:
-            db.delete(v.publication)
+        if pub is not None:
+            db.delete(pub)
             db.flush()
         if v.idea is not None:
             v.idea.status = "rejected"
@@ -166,8 +177,8 @@ def delete_all_videos(db: Session = Depends(get_db)):
                 storage.delete(k)
             except Exception:
                 pass
-    log_event("api", f"owner removed all unpublished videos ({n})")
-    return {"ok": True, "deleted": n}
+    log_event("api", f"owner removed all videos ({n}), {failed} could not be deleted from YouTube", error=last_error)
+    return {"ok": failed == 0, "deleted": n, "failed": failed, "error": last_error}
 
 
 @router.delete("/videos/{video_id}")

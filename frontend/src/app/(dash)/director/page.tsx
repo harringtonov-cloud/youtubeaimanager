@@ -37,7 +37,7 @@ export default function DirectorPage() {
         title="AI-режиссёр"
         subtitle="Изучает тренды, оценивает идеи по прошлым результатам и поддерживает контент-план заполненным"
         actions={<>
-          <Button variant="danger" busy={busy === "wipe"} onClick={() => { if (confirm("Удалить ВСЕ идеи? Идеи уже опубликованных видео останутся.")) run("wipe", () => api("/api/ideas/delete-all", { method: "POST" }).then((r) => { reloadAll(); return r; }), "Идеи удалены"); }}>
+          <Button variant="danger" busy={busy === "wipe"} onClick={() => { if (confirm("Удалить ВСЕ идеи? ")) run("wipe", () => api("/api/ideas/delete-all", { method: "POST" }).then((r) => { reloadAll(); return r; }), "Идеи удалены"); }}>
             Удалить все идеи
           </Button>
           <Button variant="primary" busy={busy === "run"} onClick={() => run("run", () => api("/api/director/run", { method: "POST" }), "Режиссёр запущен — новые идеи появятся через минуту")}>

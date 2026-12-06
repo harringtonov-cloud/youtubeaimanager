@@ -35,7 +35,7 @@ export default function StudioPage() {
   return (
     <>
       <PageHeader title="Видеостудия" subtitle="Каждое видео проходит путь: сценарий → SEO → рендер → обложка → публикация. Нажмите на строку, чтобы увидеть детали." actions={
-          <Button variant="danger" busy={busy === "wipe"} onClick={() => { if (confirm("Удалить ВСЕ видео, которые ещё не опубликованы? Опубликованные на YouTube останутся.")) run("wipe", () => api("/api/videos/delete-all", { method: "POST" }).then((r) => { reload(); return r; }), "Видео удалены"); }}>
+          <Button variant="danger" busy={busy === "wipe"} onClick={() => { if (confirm("Удалить ВСЕ видео, включая опубликованные? Они будут удалены и из студии, и с YouTube-канала. Отменить это нельзя.")) run("wipe", () => api("/api/videos/delete-all", { method: "POST" }).then((r) => { reload(); if (r?.failed) throw new Error(`Удалено ${r.deleted}, не удалось удалить с YouTube: ${r.failed}. ${r.error ?? ""}`); return r; }), "Все видео удалены"); }}>
             Удалить все видео
           </Button>
         }
