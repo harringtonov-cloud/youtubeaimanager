@@ -130,12 +130,22 @@ def _usable(g) -> bool:
         and "?" not in g.headers.get("White", "?")[:1] and not g.headers.get("FEN")
 
 
+MIN_AVG_ELO = 2550   # only games of strong players: the best of the recent and past tournaments
+
+
+def _avg_elo(g) -> float:
+    return (_elo(g, "WhiteElo") + _elo(g, "BlackElo")) / 2
+
+
 def _score(g) -> float:
-    elo = (_elo(g, "WhiteElo") + _elo(g, "BlackElo")) / 2
     n = _plies(g)
     bonus = 60 if g.headers.get("Result") != "1/2-1/2" else 0
     bonus += 80 if n <= 80 else 0
-    return elo + bonus
+    try:
+        bonus += 60 if g.end().board().is_checkmate() else 0   # a mate allows the "find the mate" puzzle
+    except Exception:
+        pass
+    return _avg_elo(g) + bonus
 
 
 def fetch_candidates() -> list:
@@ -149,7 +159,7 @@ def fetch_candidates() -> list:
             items = list(data.get("active") or [])
             past = data.get("past")
             items += list(past.get("currentPageResults") or []) if isinstance(past, dict) else list(past or [])
-            for it in items[:8]:
+            for it in items[:14]:   # live rounds first, then past ones
                 rid = (it.get("round") or {}).get("id")
                 if rid:
                     round_ids.append(rid)
@@ -159,16 +169,17 @@ def fetch_candidates() -> list:
         pgn = _get(f"https://lichess.org/api/broadcast/round/{rid}.pgn", "application/x-chess-pgn", 40)
         if pgn:
             out += [g for g in _read_games(pgn) if _usable(g)]
-        if len(out) >= 12:
+        if len([g for g in out if _avg_elo(g) >= MIN_AVG_ELO]) >= 12:
             break
-    if not out:
+    if not [g for g in out if _avg_elo(g) >= MIN_AVG_ELO]:
         for user in TOP_PLAYERS[:3]:
             pgn = _get(f"https://lichess.org/api/games/user/{user}?max=8&finished=true&moves=true&tags=true"
                        "&perfType=rapid,classical,blitz", "application/x-chess-pgn", 40)
             if pgn:
                 out += [g for g in _read_games(pgn, 8) if _usable(g)]
-            if len(out) >= 8:
+            if len([g for g in out if _avg_elo(g) >= MIN_AVG_ELO]) >= 8:
                 break
+    out = [g for g in out if _avg_elo(g) >= MIN_AVG_ELO]   # fresh games first-class, past ones only if they are top quality
     out.sort(key=_score, reverse=True)
     return out
 
