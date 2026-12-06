@@ -40,9 +40,12 @@ def due_videos(db: Session) -> list[int]:
         return []
     s = get_settings(db)
     now = utcnow()
+    cond = Video.scheduled_at.is_not(None) & (Video.scheduled_at <= now)
+    if s.publish_immediately:  # Shorts do not wait for their slot; long videos keep their own schedule
+        cond = cond | (Video.format == "short")
     rows = db.execute(
-        select(Video).where(Video.status == READY, Video.scheduled_at.is_not(None), Video.scheduled_at <= now,
-                            Video.processing_stage.is_(None)).order_by(Video.scheduled_at)
+        select(Video).where(Video.status == READY, cond, Video.processing_stage.is_(None))
+        .order_by(Video.scheduled_at.is_(None), Video.scheduled_at, Video.id)
     ).scalars().all()
     rows = [v for v in rows if _eligible(v, s)]
     if not rows:
@@ -58,7 +61,8 @@ def due_videos(db: Session) -> list[int]:
     for v in rows:
         manual = v.approved and not (s.auto_publish_enabled and not s.require_manual_approval)
         # flood guard per format: a long video must not use up the Shorts allowance (and vice versa)
-        limit = 1 + MAX_AUTO_PER_24H_EXTRA if v.format == "long" else s.videos_per_day + MAX_AUTO_PER_24H_EXTRA
+        extra = 0 if s.publish_immediately and v.format == "short" else MAX_AUTO_PER_24H_EXTRA
+        limit = 1 + MAX_AUTO_PER_24H_EXTRA if v.format == "long" else s.videos_per_day + extra
         if not manual and recent[v.format if v.format in recent else "short"] >= limit:
             continue
         out.append(v.id)

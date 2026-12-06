@@ -121,9 +121,11 @@ export default function SettingsPage() {
 
         <Card title="Расписание">
           <div className="space-y-3">
-            <Field label="Время публикации (ЧЧ:ММ, через запятую)" hint={`По одному видео на каждое время, ежедневно. Видео в день = число времён (${csv(times).length}).`}>
+            <Toggle checked={form.publish_immediately} onChange={(v) => set("publish_immediately", v)} label="Публиковать сразу, как только видео готово" hint="Расписание не используется: готовый Shorts уходит на YouTube сразу. Чтобы не засорять канал, за 24 часа выйдет не больше видео, чем указано в «Видео в день»" />
+            {form.publish_immediately && <Field label="Сколько видео в день" hint="Столько видео выйдет за сутки, как только они будут готовы. От 1 до 6"><input type="number" min={1} max={6} className={inputCls} value={csv(times).length || 1} onChange={(e) => { const n = Math.max(1, Math.min(6, Number(e.target.value) || 1)); const step = Math.floor(24 / n); setTimes(Array.from({ length: n }, (_, i) => `${String((9 + i * step) % 24).padStart(2, "0")}:00`).join(", ")); }} /></Field>}
+            {!form.publish_immediately && (            <Field label="Время публикации (ЧЧ:ММ, через запятую)" hint={`По одному видео на каждое время, ежедневно. Видео в день = число времён (${csv(times).length}).`}>
               <input className={inputCls} value={times} onChange={(e) => setTimes(e.target.value)} placeholder="09:00, 18:00" />
-            </Field>
+            </Field>)}
             <Field label="Часовой пояс (IANA)" hint="например: Asia/Tashkent, Europe/Moscow, America/New_York"><input className={inputCls} value={form.timezone} onChange={(e) => set("timezone", e.target.value)} /></Field>
             <Field label="Планировать вперёд (дней)"><input type="number" min={1} max={14} className={inputCls} value={form.plan_horizon_days} onChange={(e) => set("plan_horizon_days", Number(e.target.value))} /></Field>
             <div className="grid grid-cols-2 gap-3">

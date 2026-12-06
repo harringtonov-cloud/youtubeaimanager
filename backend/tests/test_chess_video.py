@@ -85,3 +85,19 @@ def test_delete_all_removes_published_from_youtube_too(client, db, monkeypatch):
     assert r["deleted"] == 1 and r["failed"] == 0
     assert calls == [("DELETE", {"id": "abc123"})]
     assert client.get("/api/videos").json()["total"] == 0
+
+
+def test_publish_immediately_ignores_the_schedule(db, monkeypatch):
+    from datetime import timedelta
+
+    from app.models import READY, utcnow
+    from app.services import publisher, youtube
+
+    monkeypatch.setattr(youtube, "is_connected", lambda d: True)
+    monkeypatch.setattr(youtube, "quota_blocked", lambda d: False)
+    v = Video(title="ready video", status=READY, approved=True, scheduled_at=utcnow() + timedelta(days=2))
+    db.add(v)
+    db.commit()
+    assert publisher.due_videos(db) == []                      # waits for its slot
+    update_settings(db, {"publish_immediately": True})
+    assert publisher.due_videos(db) == [v.id]                  # published at once
