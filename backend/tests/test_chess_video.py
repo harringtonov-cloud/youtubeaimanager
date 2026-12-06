@@ -144,3 +144,10 @@ def test_piece_pictures_are_bundled():
         for p in "KQRBNP":
             assert (cv.ASSETS / f"{c}{p}.png").exists()
     assert (cv.ASSETS / "CREDITS.txt").exists()
+
+
+def test_event_title_and_texts_follow_the_channel_language():
+    assert cv.event_title("FIDE World Championship 2026: Round 7", "uz") == "FIDE Jahon chempionati 2026: tur 7"
+    assert cv.event_title("", "uz") == "SHAXMAT" and cv.event_title("Tata Steel Masters", "en") == "Tata Steel Masters"
+    t = cv.TEXT[cv._lang("uz")]
+    assert t["cta"] == "LAYK VA OBUNA" and "Izohda" in t["ask"] and cv.result_phrase("1/2-1/2", "uz") == "DURANG"

@@ -67,6 +67,35 @@ TEXT["uz"] = {"white": "OQ", "black": "QORA", "to_move": "Oqlar yurishi", "find"
 PIECE_NAME["uz"] = {"k": "shoh", "q": "farzin", "r": "ruh", "b": "fil", "n": "ot", "p": "piyoda"}
 
 
+EVENT_WORDS = {
+    "uz": [("world championship", "Jahon chempionati"), ("world cup", "Jahon kubogi"), ("world rapid", "Jahon rapid"),
+           ("world blitz", "Jahon blits"), ("candidates", "Nomzodlar"), ("grand prix", "Gran-pri"),
+           ("grand swiss", "Gran Shveysar"), ("olympiad", "Olimpiada"), ("championship", "chempionat"),
+           ("tournament", "turnir"), ("quarterfinals", "chorak final"), ("quarterfinal", "chorak final"),
+           ("semifinals", "yarim final"), ("semifinal", "yarim final"), ("finals", "final"), ("final", "final"),
+           ("women's", "ayollar"), ("women", "ayollar"), ("open", "ochiq"), ("masters", "Masters"), ("blitz", "blits"),
+           ("classical", "klassik"), ("round", "tur"), ("game", "o'yin"), ("chess", "shaxmat"), ("cup", "kubogi"),
+           ("team", "jamoa")],
+    "ru": [("world championship", "Чемпионат мира"), ("world cup", "Кубок мира"), ("candidates", "Претенденты"),
+           ("grand prix", "Гран-при"), ("grand swiss", "Гран-швейцарка"), ("olympiad", "Олимпиада"),
+           ("championship", "чемпионат"), ("tournament", "турнир"), ("quarterfinal", "четвертьфинал"),
+           ("semifinal", "полуфинал"), ("final", "финал"), ("women's", "женский"), ("women", "женский"),
+           ("open", "открытый"), ("blitz", "блиц"), ("rapid", "рапид"), ("classical", "классика"), ("round", "тур"),
+           ("game", "партия"), ("chess", "шахматы"), ("cup", "кубок"), ("team", "командный")],
+}
+DEFAULT_TITLE = {"en": "CHESS", "ru": "ШАХМАТЫ", "uz": "SHAXMAT"}
+
+
+def event_title(event: str, lang: str) -> str:
+    """Tournament name for the top of the video, in the channel language (known words translated, names kept)."""
+    ev = (event or "").strip()
+    if not ev:
+        return DEFAULT_TITLE.get(lang, "CHESS")
+    for en, tr in EVENT_WORDS.get(lang, []):
+        ev = re.sub(rf"\b{re.escape(en)}\b", tr, ev, flags=re.IGNORECASE)
+    return ev
+
+
 def _lang(code: str) -> str:
     c = (code or "").lower()
     return "ru" if c.startswith("ru") else "uz" if c.startswith("uz") else "en"
@@ -579,7 +608,7 @@ def _chrome(info: dict, lang: str, caption: str = "", sub: str = "", turn_white:
 
     img = (bg or _bg()).copy()
     d = ImageDraw.Draw(img, "RGBA")
-    title = header if header is not None else (info.get("event") or "CHESS")
+    title = header if header is not None else event_title(info.get("event") or "", lang)
     _text(d, (W // 2, 120), title.upper()[:34], _fit(d, title.upper()[:34], 52, 940), (255, 200, 80))
     if info.get("round"):
         _text(d, (W // 2, 190), {"ru": f"ТУР {info['round']}", "uz": f"{info['round']}-TUR"}.get(lang, f"ROUND {info['round']}"), 36, (170, 190, 230))
@@ -780,7 +809,7 @@ class Plan:
         from PIL import ImageDraw
 
         info = self.p
-        img = _chrome(info, self.lang, "", "", header=info.get("event") or "CHESS")
+        img = _chrome(info, self.lang, "", "", header=event_title(info.get("event") or "", self.lang))
         d = ImageDraw.Draw(img, "RGBA")
         board = board_image(self.before, None, arrow=False)
         img.paste(board, (BX, BY))
@@ -816,7 +845,7 @@ class Plan:
         t = TEXT[self.lang]
         res = self.p.get("result", "*")
         score = {"1-0": "1 - 0", "0-1": "0 - 1"}.get(res, "\u00bd - \u00bd")
-        img = _chrome(self.p, self.lang, "", "", header=self.p.get("event") or "CHESS")
+        img = _chrome(self.p, self.lang, "", "", header=event_title(self.p.get("event") or "", self.lang))
         d = ImageDraw.Draw(img, "RGBA")
         img.paste(board_image(prev, last, arrow=False), (BX, BY))
         d.rectangle([0, BY, W, BY + 960], fill=(0, 0, 0, 205))
