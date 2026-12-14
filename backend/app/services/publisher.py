@@ -57,6 +57,12 @@ def due_videos(db: Session) -> list[int]:
     recent = {"short": 0, "long": 0}
     for (fmt,) in recent_rows:
         recent[fmt if fmt in recent else "short"] += 1
+    last_short = db.execute(
+        select(Publication.created_at).join(Video, Publication.video_id == Video.id)
+        .where(Video.format == "short").order_by(Publication.created_at.desc()).limit(1)
+    ).scalar_one_or_none()
+    # "publish at once" must not turn into a daily burst: keep an even gap between Shorts (24h / videos per day)
+    gap = timedelta(hours=24 / max(1, s.videos_per_day) * 0.9)
     out: list[int] = []
     for v in rows:
         manual = v.approved and not (s.auto_publish_enabled and not s.require_manual_approval)
@@ -64,6 +70,9 @@ def due_videos(db: Session) -> list[int]:
         extra = 0 if s.publish_immediately and v.format == "short" else MAX_AUTO_PER_24H_EXTRA
         limit = 1 + MAX_AUTO_PER_24H_EXTRA if v.format == "long" else s.videos_per_day + extra
         if not manual and recent[v.format if v.format in recent else "short"] >= limit:
+            continue
+        if (not manual and s.publish_immediately and v.format == "short" and last_short is not None
+                and now - last_short < gap and not (v.scheduled_at and v.scheduled_at <= now)):
             continue
         out.append(v.id)
         break  # one at a time; the next tick picks up the next one

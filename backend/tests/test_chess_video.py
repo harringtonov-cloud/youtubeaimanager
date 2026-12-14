@@ -159,3 +159,25 @@ def test_result_marks_for_win_loss_draw():
     assert cv.result_marks(board, "0-1") == {4: "loss", 60: "win"}
     assert cv.result_marks(board, "1/2-1/2") == {4: "draw", 60: "draw"}
     assert cv.result_marks(board, "*") == {}
+
+
+def test_immediate_publishing_keeps_an_even_gap(db, monkeypatch):
+    from datetime import timedelta
+
+    from app.models import READY, Publication, utcnow
+    from app.services import publisher, youtube
+
+    monkeypatch.setattr(youtube, "is_connected", lambda d: True)
+    monkeypatch.setattr(youtube, "quota_blocked", lambda d: False)
+    update_settings(db, {"publish_immediately": True, "publish_times": ["01:00", "05:00", "09:00", "13:00", "17:00", "21:00"]})
+    old = Video(title="published an hour ago", status="published")
+    nxt = Video(title="ready video", status=READY, approved=True, scheduled_at=utcnow() + timedelta(days=3))
+    db.add_all([old, nxt])
+    db.commit()
+    db.add(Publication(video_id=old.id, status="published", youtube_video_id="x1", created_at=utcnow() - timedelta(hours=1)))
+    db.commit()
+    assert publisher.due_videos(db) == []                  # 6 per day: next one only after ~3.6 hours
+    pub = db.query(Publication).first()
+    pub.created_at = utcnow() - timedelta(hours=4)
+    db.commit()
+    assert publisher.due_videos(db) == [nxt.id]
