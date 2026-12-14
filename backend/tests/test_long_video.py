@@ -422,3 +422,21 @@ def test_retitle_needs_enough_videos(db):
 
     _short(db, hours_ago=72, views=1)
     assert retitle.pick(db) is None
+
+
+def test_long_videos_are_off_by_default_and_queued_auto_ones_are_cancelled(db):
+    from app.settings_store import get_settings
+
+    assert AppSettings().long_videos_enabled is False
+    short = _short(db, hours_ago=3)
+    ids = long_video.plan_long_videos(db)
+    assert len(ids) == 1
+    manual = Video(format="long", status="planned", source_idea_id=1)
+    live = Video(format="long", status="published", parent_video_id=short.id)
+    db.add_all([manual, live])
+    db.commit()
+    update_settings(db, {"long_videos_enabled": False})
+    assert not get_settings(db).long_videos_enabled
+    assert long_video.plan_long_videos(db) == []
+    assert db.get(Video, ids[0]).status == "cancelled"
+    assert db.get(Video, manual.id).status == "planned" and db.get(Video, live.id).status == "published"

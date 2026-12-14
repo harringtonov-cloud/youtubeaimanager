@@ -48,7 +48,7 @@ class AppSettings(BaseModel):
     auto_reply_per_day: int = Field(15, ge=1, le=60)
 
     # --- long videos: the day after a Short is published, its story is expanded into a 16:9 video ---
-    long_videos_enabled: bool = True
+    long_videos_enabled: bool = False  # off: long videos did not get views on this channel
     publish_immediately: bool = False   # a finished Short goes to YouTube at once, the schedule is ignored
     chess_mode: bool = False   # chess channel: animated-board videos from real games (no LLM ideas, no voice-over)
     long_video_minutes: int = Field(5, ge=3, le=10)
@@ -121,6 +121,8 @@ def get_settings(db: Session) -> AppSettings:
         data.update({"language": "en", "long_video_language": "en", "tts_voice": "", "long_video_voice": "",
                      "niche": AppSettings.model_fields["niche"].default,
                      "audience": AppSettings.model_fields["audience"].default})
+    if not get_flag(db, "long_off_v1"):  # owner decision: no long videos, until settings are saved once
+        data["long_videos_enabled"] = False
     try:
         return AppSettings(**data)
     except Exception:
@@ -157,6 +159,7 @@ def update_settings(db: Session, patch: dict[str, Any]) -> AppSettings:
         row.value = validated.model_dump()
     db.commit()
     set_flag(db, "en_defaults_v1", True)
+    set_flag(db, "long_off_v1", True)
     return validated
 
 

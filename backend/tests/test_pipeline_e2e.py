@@ -261,7 +261,7 @@ def test_long_video_follows_the_short_end_to_end(db, env):
     """A published Short -> its long 16:9 version: planned, scripted in chapters, rendered, thumbnailed, published."""
     from app.services import long_video
 
-    update_settings(db, {"visual_source": "generated", "long_video_minutes": 3})
+    update_settings(db, {"visual_source": "generated", "long_video_minutes": 3, "long_videos_enabled": True})
     short = Video(title="Honey never spoils", status=PUBLISHED, scheduled_at=utcnow() - timedelta(hours=2),
                   script={**_script("Honey never spoils"), "voiceover": "Honey never spoils. Tombs prove it."})
     db.add(short)

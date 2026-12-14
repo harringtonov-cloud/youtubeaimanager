@@ -52,10 +52,28 @@ def _best_candidate(db: Session, now) -> Optional[Video]:
     return best[1] if best else None
 
 
+def cancel_unpublished_auto_longs(db: Session) -> int:
+    """Long videos are switched off: drop the auto-planned ones that are not on YouTube yet (manual ones stay)."""
+    from ..models import PLANNED, READY, RENDERED, SCRIPTED, SEO_READY
+
+    rows = db.execute(select(Video).where(
+        Video.format == "long", Video.parent_video_id.is_not(None), Video.processing_stage.is_(None),
+        Video.status.in_([PLANNED, SCRIPTED, SEO_READY, RENDERED, READY]))).scalars().all()
+    for v in rows:
+        v.status = CANCELLED
+    if rows:
+        db.commit()
+        log_event("long_video", f"long videos are off: cancelled {len(rows)} unpublished auto-planned long video(s)")
+    return len(rows)
+
+
 def plan_long_videos(db: Session) -> list[int]:
     """Create the next long video if one is due. Returns the ids of new videos (0 or 1)."""
     s = get_settings(db)
-    if not s.long_videos_enabled or not llm.is_configured():
+    if not s.long_videos_enabled:
+        cancel_unpublished_auto_longs(db)
+        return []
+    if not llm.is_configured():
         return []
     now = utcnow()
     recent = db.execute(select(Video.id).where(Video.format == "long", Video.status != CANCELLED,
