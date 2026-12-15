@@ -107,6 +107,21 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          wait=$(( CYCLE_STARTED + 900 - $(date +%s) ))
-          if [ "$wait" -gt 0 ]; then sleep "$wait"; fi
+          # Daytime keep-alive for the free Render site (10:00-20:00 Tashkent): ping every ~7 minutes while waiting.
+          # Only 10 hours a day, so the 750 free hours per month are not used up.
+          hour=$(TZ=Asia/Tashkent date +%H)
+          ping() { curl -fsS -m 60 -o /dev/null https://yam-api-q7kh.onrender.com/api/health; curl -fsS -m 60 -o /dev/null https://yam-web-f9dt.onrender.com/; } 
+          if [ "$((10#$hour))" -ge 10 ] && [ "$((10#$hour))" -lt 20 ]; then ping || true; fi
+          while :; do
+            wait=$(( CYCLE_STARTED + 900 - $(date +%s) ))
+            [ "$wait" -le 0 ] && break
+            step=$wait
+            hour=$(TZ=Asia/Tashkent date +%H)
+            if [ "$((10#$hour))" -ge 10 ] && [ "$((10#$hour))" -lt 20 ]; then
+              [ "$step" -gt 420 ] && step=420
+              sleep "$step"; ping || true
+            else
+              sleep "$step"
+            fi
+          done
           gh workflow run runner.yml --repo "$GITHUB_REPOSITORY" --ref "$GITHUB_REF_NAME"
