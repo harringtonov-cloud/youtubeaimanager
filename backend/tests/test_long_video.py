@@ -30,6 +30,14 @@ def _short(db, title="Кота зачислили в МЧС", hours_ago=3, views
     return v
 
 
+@pytest.fixture(autouse=True)
+def _long_videos_on(db):
+    """Long videos are off by default now; these tests are about the feature itself."""
+    from app.settings_store import update_settings as _upd
+
+    _upd(db, {"long_videos_enabled": True})
+
+
 # ------------------------------------------------------------------ planning
 def test_plan_creates_one_long_video_a_day_after_the_short(db):
     short = _short(db, hours_ago=3)

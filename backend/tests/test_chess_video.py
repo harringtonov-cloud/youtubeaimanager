@@ -169,7 +169,7 @@ def test_immediate_publishing_keeps_an_even_gap(db, monkeypatch):
 
     monkeypatch.setattr(youtube, "is_connected", lambda d: True)
     monkeypatch.setattr(youtube, "quota_blocked", lambda d: False)
-    update_settings(db, {"publish_immediately": True, "publish_times": ["01:00", "05:00", "09:00", "13:00", "17:00", "21:00"]})
+    update_settings(db, {"publish_immediately": True, "auto_publish_enabled": True, "require_manual_approval": False, "publish_times": ["01:00", "05:00", "09:00", "13:00", "17:00", "21:00"]})
     old = Video(title="published an hour ago", status="published")
     nxt = Video(title="ready video", status=READY, approved=True, scheduled_at=utcnow() + timedelta(days=3))
     db.add_all([old, nxt])
