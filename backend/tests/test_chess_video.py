@@ -181,3 +181,15 @@ def test_immediate_publishing_keeps_an_even_gap(db, monkeypatch):
     pub.created_at = utcnow() - timedelta(hours=4)
     db.commit()
     assert publisher.due_videos(db) == [nxt.id]
+
+
+def test_fresh_game_outranks_old_one():
+    import datetime as dt
+    import chess.pgn, io
+    from app.services import chess_video as cv
+
+    def game(date):
+        g = chess.pgn.read_game(io.StringIO(f'[White "A"]\n[Black "B"]\n[WhiteElo "2700"]\n[BlackElo "2700"]\n[Result "1-0"]\n[Date "{date}"]\n\n1. e4 e5 1-0'))
+        return g
+    today = dt.date.today()
+    assert cv._score(game(today.strftime("%Y.%m.%d"))) > cv._score(game("2019.01.01")) + 500

@@ -166,6 +166,15 @@ def _avg_elo(g) -> float:
     return (_elo(g, "WhiteElo") + _elo(g, "BlackElo")) / 2
 
 
+def _age_days(g) -> int:
+    import datetime as _dt
+    try:
+        y, m, d = (int(x) if x.isdigit() else 1 for x in g.headers.get("UTCDate", g.headers.get("Date", "")).split("."))
+        return max(0, (_dt.date.today() - _dt.date(y, m, d)).days)
+    except Exception:
+        return 365
+
+
 def _score(g) -> float:
     n = _plies(g)
     bonus = 60 if g.headers.get("Result") != "1/2-1/2" else 0
@@ -174,7 +183,9 @@ def _score(g) -> float:
         bonus += 60 if g.end().board().is_checkmate() else 0   # a mate allows the "find the mate" puzzle
     except Exception:
         pass
-    return _avg_elo(g) + bonus
+    age = _age_days(g)   # the latest games of a running tournament (e.g. a world-championship match) go first
+    fresh = 1000 if age <= 3 else 600 if age <= 10 else 250 if age <= 30 else 0
+    return _avg_elo(g) + bonus + fresh
 
 
 def fetch_candidates() -> list:
@@ -188,7 +199,7 @@ def fetch_candidates() -> list:
             items = list(data.get("active") or [])
             past = data.get("past")
             items += list(past.get("currentPageResults") or []) if isinstance(past, dict) else list(past or [])
-            for it in items[:14]:   # live rounds first, then past ones
+            for it in items[:20]:   # live rounds first, then past ones
                 rid = (it.get("round") or {}).get("id")
                 if rid:
                     round_ids.append(rid)
@@ -198,7 +209,7 @@ def fetch_candidates() -> list:
         pgn = _get(f"https://lichess.org/api/broadcast/round/{rid}.pgn", "application/x-chess-pgn", 40)
         if pgn:
             out += [g for g in _read_games(pgn) if _usable(g)]
-        if len([g for g in out if _avg_elo(g) >= MIN_AVG_ELO]) >= 12:
+        if len([g for g in out if _avg_elo(g) >= MIN_AVG_ELO]) >= 30:
             break
     if not [g for g in out if _avg_elo(g) >= MIN_AVG_ELO]:
         for user in TOP_PLAYERS[:3]:
