@@ -29,8 +29,18 @@ function Progress({ status, stage }: { status: string; stage: string | null }) {
 export default function StudioPage() {
   const [tab, setTab] = useState("");
   const [open, setOpen] = useState<number | null>(null);
+  const [sel, setSel] = useState<number[]>([]);
   const { busy, run } = useAction();
   const { data, error, reload } = useApi<any>(`/api/videos?limit=60${tab ? `&status=${tab}` : ""}`, { every: 8000 });
+
+  const ids: number[] = (data?.items ?? []).map((v: any) => v.id);
+  const picked = sel.filter((i) => ids.includes(i));
+  const toggle = (id: number) => setSel((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
+  const delSelected = () => {
+    if (!picked.length) return;
+    if (!confirm(`Удалить выбранные видео (${picked.length})? Опубликованные будут удалены и с YouTube-канала. Отменить нельзя.`)) return;
+    run("sel", () => api("/api/videos/delete-selected", { method: "POST", body: { ids: picked } }).then((r) => { setSel([]); reload(); if (r?.failed) throw new Error(`Удалено ${r.deleted}, не удалось удалить с YouTube: ${r.failed}. ${r.error ?? ""}`); return r; }), "Выбранные видео удалены");
+  };
 
   return (
     <>
@@ -45,12 +55,19 @@ export default function StudioPage() {
           <button key={t.label} onClick={() => setTab(t.key)} className={`rounded-lg px-3 py-1.5 text-sm ${tab === t.key ? "bg-brand/25 text-white" : "text-muted hover:bg-white/5 hover:text-ink"}`}>{t.label}</button>
         ))}
       </div>
+      {ids.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+          <Button variant="ghost" onClick={() => setSel(picked.length === ids.length ? [] : ids)}>{picked.length === ids.length ? "Снять выбор" : "Выбрать все"}</Button>
+          {picked.length > 0 && <Button variant="danger" busy={busy === "sel"} onClick={delSelected}>Удалить выбранные ({picked.length})</Button>}
+        </div>
+      )}
       {error && !data && <ErrorBox>{error}</ErrorBox>}
       <Card>
         {data && data.items.length === 0 && <Empty>Здесь пока нет видео. Планировщик создаёт их автоматически, либо воспользуйтесь кнопкой «Создать видео» в AI-режиссёре.</Empty>}
         <ul className="divide-y divide-line">
           {data?.items.map((v: any) => (
-            <li key={v.id}>
+            <li key={v.id} className="flex items-center gap-3">
+              <input type="checkbox" aria-label="Выбрать видео" checked={sel.includes(v.id)} onChange={() => toggle(v.id)} className="h-5 w-5 shrink-0 accent-[#6d5efc]" />
               <button onClick={() => setOpen(v.id)} className="flex w-full items-center gap-4 py-3 text-left hover:bg-white/[0.02]">
                 <Thumb id={v.id} has={v.has_thumbnail} />
                 <div className="min-w-0 flex-1">

@@ -87,6 +87,15 @@ def test_delete_all_removes_published_from_youtube_too(client, db, monkeypatch):
     assert client.get("/api/videos").json()["total"] == 0
 
 
+def test_delete_selected_videos(client, db):
+    a, b, c = (Video(title=n, status="planned") for n in "abc")
+    db.add_all([a, b, c])
+    db.commit()
+    r = client.post("/api/videos/delete-selected", json={"ids": [a.id, c.id]}).json()
+    assert r["deleted"] == 2 and r["ok"]
+    assert client.get("/api/videos").json()["total"] == 1
+
+
 def test_publish_immediately_ignores_the_schedule(db, monkeypatch):
     from datetime import timedelta
 

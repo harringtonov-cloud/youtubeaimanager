@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 from typing import Any, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, HTTPException, Query
+from pydantic import BaseModel
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -143,16 +144,16 @@ def cancel_video(video_id: int, db: Session = Depends(get_db)):
     return {"ok": True}
 
 
-@router.post("/videos/delete-all")
-def delete_all_videos(db: Session = Depends(get_db)):
-    """Remove every video of this channel: from the studio and, for published ones, from YouTube as well."""
+def _remove_videos(db: Session, rows, what: str) -> dict:
+    """Remove videos from the studio and, for published ones, from YouTube as well."""
     from ..services import youtube
 
-    rows = db.execute(select(Video).where(Video.status != PUBLISHING)).scalars().all()
     storage = get_storage()
     n = failed = 0
     last_error = ""
     for v in rows:
+        if v.status == PUBLISHING:
+            continue
         pub = v.publication
         yt_id = pub.youtube_video_id if pub is not None else None
         if yt_id:
@@ -177,8 +178,27 @@ def delete_all_videos(db: Session = Depends(get_db)):
                 storage.delete(k)
             except Exception:
                 pass
-    log_event("api", f"owner removed all videos ({n}), {failed} could not be deleted from YouTube", error=last_error)
+    log_event("api", f"owner removed {what} ({n}), {failed} could not be deleted from YouTube", error=last_error)
     return {"ok": failed == 0, "deleted": n, "failed": failed, "error": last_error}
+
+
+@router.post("/videos/delete-all")
+def delete_all_videos(db: Session = Depends(get_db)):
+    """Remove every video of this channel: from the studio and, for published ones, from YouTube as well."""
+    rows = db.execute(select(Video).where(Video.status != PUBLISHING)).scalars().all()
+    return _remove_videos(db, rows, "all videos")
+
+
+class DeleteSelected(BaseModel):
+    ids: list[int]
+
+
+@router.post("/videos/delete-selected")
+def delete_selected_videos(body: DeleteSelected, db: Session = Depends(get_db)):
+    """Remove the ticked videos in one go (studio and YouTube)."""
+    ids = list(dict.fromkeys(body.ids))[:500]
+    rows = db.execute(select(Video).where(Video.id.in_(ids))).scalars().all() if ids else []
+    return _remove_videos(db, rows, "selected videos")
 
 
 @router.delete("/videos/{video_id}")
