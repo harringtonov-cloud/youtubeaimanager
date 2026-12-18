@@ -160,6 +160,10 @@ def _forbidden_hit(text: str, forbidden: str) -> bool:
 
 def generate_ideas(db: Session, n: int = IDEAS_PER_RUN) -> int:
     """Research + create new ideas. Returns how many were stored."""
+    if get_settings(db).chess_mode:   # a chess channel only makes chess games, never LLM/trend topics
+        from . import chess_video
+
+        return chess_video.make_ideas(db, n)
     if not llm.is_configured():
         log_event("director", "idea generation skipped: LLM_API_KEY is not configured", level="WARNING")
         return 0

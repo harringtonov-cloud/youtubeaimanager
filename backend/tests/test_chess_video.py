@@ -193,3 +193,13 @@ def test_fresh_game_outranks_old_one():
         return g
     today = dt.date.today()
     assert cv._score(game(today.strftime("%Y.%m.%d"))) > cv._score(game("2019.01.01")) + 500
+
+
+def test_generate_ideas_in_chess_mode_uses_chess(db, monkeypatch):
+    from app.services import chess_video, director
+
+    called = {}
+    monkeypatch.setattr(chess_video, "make_ideas", lambda d, n=2: called.setdefault("n", n))
+    update_settings(db, {"chess_mode": True})
+    director.generate_ideas(db, 3)
+    assert called["n"] == 3
