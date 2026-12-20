@@ -25,6 +25,14 @@ FADE = 0.35
 TAIL = 0.45  # seconds of picture after the last word
 
 
+def promo_text(s) -> str:
+    """Our site, written on the video itself (a quiet mark at the top), when the promo option is on."""
+    if not getattr(s, "promo_enabled", False):
+        return ""
+    url = (s.promo_url or "").strip().replace("https://", "").replace("http://", "").rstrip("/")
+    return f"{s.promo_text.strip()} {url}".strip() if url and getattr(s, "promo_text", "") else url
+
+
 def scene_durations(scene_texts: list[str], words: list[dict[str, Any]], total: float) -> list[float]:
     """Split the audio timeline into scenes. Boundaries snap to real word timings when available."""
     n = len(scene_texts)
@@ -202,7 +210,8 @@ def render_video(db: Session, video: Video) -> None:
         ass.write_text(subtitles.to_ass(chunks, emphasis_events(scenes, durs), width=size[0], height=size[1],
                                         style=s.background_style, total=total_video,
                                         cta="ЛАЙК  •  ПОДПИШИСЬ" if language_for(s, video).lower().startswith("ru")
-                                        else "LIKE AND SUBSCRIBE"), "utf-8")
+                                        else "LIKE AND SUBSCRIBE",
+                                        promo=promo_text(s)), "utf-8")
         srt = work / "captions.srt"
         srt.write_text(subtitles.to_srt(chunks), "utf-8")
 

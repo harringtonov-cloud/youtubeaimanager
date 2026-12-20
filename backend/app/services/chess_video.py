@@ -648,6 +648,9 @@ def _wrap(d, text: str, size: int, max_w: int, lines: int = 2) -> list[str]:
     return out[:lines]
 
 
+_PROMO: list = [""]   # our site, a quiet line at the bottom of every frame (set by render() from the settings)
+
+
 def _chrome(info: dict, lang: str, caption: str = "", sub: str = "", turn_white: Optional[bool] = None,
             header: Optional[str] = None, bg=None, clocks: Optional[dict] = None, label: str = "", note: str = "",
             cp: Optional[float] = None, show_eval: bool = False):
@@ -680,6 +683,8 @@ def _chrome(info: dict, lang: str, caption: str = "", sub: str = "", turn_white:
         for line in _wrap(d, note, 38, 940, 2):
             _text(d, (W // 2, y + 8), line, 38, (235, 240, 255), stroke=2)
             y += 46
+    if _PROMO[0]:
+        _text(d, (W // 2, 1892), _PROMO[0], 32, (255, 255, 255, 150), stroke=2)
     return img
 
 
@@ -790,8 +795,8 @@ class Plan:
         from PIL import ImageDraw
 
         d = ImageDraw.Draw(img, "RGBA")
-        d.rounded_rectangle([140, 1850, 940, 1912], 20, fill=(220, 20, 60, 235))
-        _text(d, (W // 2, 1881), text, 40)
+        d.rounded_rectangle([140, 1815, 940, 1870], 20, fill=(220, 20, 60, 235))
+        _text(d, (W // 2, 1843), text, 38)
 
     def frames(self) -> Iterator[bytes]:
         from PIL import ImageDraw
@@ -998,6 +1003,12 @@ def encode(plan: Plan, work: Path, out: Path, music_on: bool, music_volume: floa
 MAX_FILE_BYTES = 44 * 1024 * 1024
 
 
+def video_promo(s) -> str:
+    from .video_creator import promo_text
+
+    return promo_text(s)
+
+
 def render(db: Session, video: Video) -> None:
     script = video.script or {}
     payload = script.get("chess")
@@ -1008,6 +1019,7 @@ def render(db: Session, video: Video) -> None:
         plies = build_plies(payload["pgn"])
     except Exception as e:
         raise PermanentError(f"chess game is unreadable: {e}") from e
+    _PROMO[0] = video_promo(s)
     plan = Plan(payload, plies, _lang(s.language))
     if plan.total > 178:
         raise PermanentError(f"chess video would be {plan.total:.0f}s - too long for a Short")

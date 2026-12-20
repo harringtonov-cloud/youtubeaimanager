@@ -224,3 +224,14 @@ def test_promo_line_in_description(db):
     out = seo._with_promo(desc, get_settings(db))
     assert "https://grandplayax.online" in out and out.endswith("#Shorts") and out.count("grandplayax.online") == 1
     assert seo._with_promo(out, get_settings(db)) == out            # not added twice
+
+
+def test_promo_on_video_itself(db):
+    from app.services import subtitles, video_creator
+
+    assert video_creator.promo_text(update_settings(db, {"promo_enabled": False})) == ""
+    s = update_settings(db, {"promo_enabled": True, "promo_url": "https://grandplayax.online/"})
+    assert video_creator.promo_text(s) == "grandplayax.online"
+    ass = subtitles.to_ass([], total=20.0, promo="grandplayax.online")
+    assert ass.count("grandplayax.online") == 2 and "Style: Promo," in ass
+    assert "grandplayax" not in subtitles.to_ass([], total=20.0)
