@@ -27,6 +27,7 @@ from ..models import Idea, Video
 from ..settings_store import get_settings
 from ..stages import PermanentError, heartbeat
 from ..storage import get_storage
+from . import subtitles
 from . import ffmpeg_utils as ff
 from .text_utils import clamp, fingerprint
 
@@ -648,7 +649,7 @@ def _wrap(d, text: str, size: int, max_w: int, lines: int = 2) -> list[str]:
     return out[:lines]
 
 
-_PROMO: list = [""]   # our site, a quiet line at the bottom of every frame (set by render() from the settings)
+_PROMO: list = [""]   # our site, an animated mark burned in at encode time (set by render() from the settings)
 
 
 def _chrome(info: dict, lang: str, caption: str = "", sub: str = "", turn_white: Optional[bool] = None,
@@ -683,8 +684,6 @@ def _chrome(info: dict, lang: str, caption: str = "", sub: str = "", turn_white:
         for line in _wrap(d, note, 38, 940, 2):
             _text(d, (W // 2, y + 8), line, 38, (235, 240, 255), stroke=2)
             y += 46
-    if _PROMO[0]:
-        _text(d, (W // 2, 1892), _PROMO[0], 32, (255, 255, 255, 150), stroke=2)
     return img
 
 
@@ -795,8 +794,8 @@ class Plan:
         from PIL import ImageDraw
 
         d = ImageDraw.Draw(img, "RGBA")
-        d.rounded_rectangle([140, 1815, 940, 1870], 20, fill=(220, 20, 60, 235))
-        _text(d, (W // 2, 1843), text, 38)
+        d.rounded_rectangle([140, 1760, 940, 1815], 20, fill=(220, 20, 60, 235))
+        _text(d, (W // 2, 1788), text, 38)
 
     def frames(self) -> Iterator[bytes]:
         from PIL import ImageDraw
@@ -980,7 +979,13 @@ def encode(plan: Plan, work: Path, out: Path, music_on: bool, music_volume: floa
     else:
         cmd += ["-f", "lavfi", "-i", f"anullsrc=r=44100:cl=stereo"]
         chains.append(f"[{idx}:a]anull[a]")
-    cmd += ["-filter_complex", ";".join(chains), "-map", "0:v", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast",
+    vmap = "0:v"
+    if _PROMO[0]:
+        pa = work / "promo.ass"
+        pa.write_text(subtitles.promo_ass(_PROMO[0], plan.total, W, H), "utf-8")
+        chains.append(f"[0:v]ass={ff._ass_filter_path(pa)}[v]")
+        vmap = "[v]"
+    cmd += ["-filter_complex", ";".join(chains), "-map", vmap, "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast",
             "-crf", "23", *ff.rate_cap_args(plan.total, max_bytes), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k",
             "-t", f"{plan.total:.3f}", "-movflags", "+faststart", str(out)]
     proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stderr=subprocess.PIPE)

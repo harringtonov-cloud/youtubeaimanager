@@ -233,5 +233,5 @@ def test_promo_on_video_itself(db):
     s = update_settings(db, {"promo_enabled": True, "promo_url": "https://grandplayax.online/"})
     assert video_creator.promo_text(s) == "grandplayax.online"
     ass = subtitles.to_ass([], total=20.0, promo="grandplayax.online")
-    assert ass.count("grandplayax.online") == 2 and "Style: Promo," in ass
+    assert ass.count("grandplayax.online") == 2 and "Style: Promo," in ass and "\\t(" in ass
     assert "grandplayax" not in subtitles.to_ass([], total=20.0)

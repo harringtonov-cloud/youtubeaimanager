@@ -142,13 +142,33 @@ _PALETTES = {  # primary text, highlight (ASS &HBBGGRR&)
 }
 
 
+def promo_events(promo: str, total: float) -> list[str]:
+    """Our site as a coloured pill: pops in, gently pulses every 2 seconds, and swells at the end."""
+    end_at = max(total - 3.0, total * 0.6)
+    pulses = "".join(f"\\t({t},{t + 400},\\fscx108\\fscy108)\\t({t + 400},{t + 800},\\fscx100\\fscy100)"
+                     for t in range(1200, int((end_at - 0.5) * 1000), 2000))
+    txt = _esc(promo)
+    return [
+        f"Dialogue: 3,{_ass_time(0.5)},{_ass_time(end_at)},Promo,,0,0,0,,"
+        f"{{\\fad(300,300)\\fscx60\\fscy60\\t(0,300,\\fscx100\\fscy100){pulses}}}{txt}",
+        f"Dialogue: 3,{_ass_time(end_at)},{_ass_time(total)},Promo,,0,0,0,,"
+        f"{{\\fad(250,0)\\fscx100\\fscy100\\t(0,600,\\fscx135\\fscy135)}}{txt}",
+    ]
+
+
+def promo_ass(promo: str, total: float, width: int = 1080, height: int = 1920) -> str:
+    """A subtitle file that holds only the animated site mark (used by the chess videos)."""
+    return to_ass([], width=width, height=height, total=total, promo=promo, promo_bottom=True)
+
+
 def to_ass(chunks: list[list[dict[str, Any]]], emphasis: list[dict[str, Any]] | None = None,
            width: int = 1080, height: int = 1920, font: str = "DejaVu Sans", style: str = "dark-blue",
-           cta: str = "", total: float = 0.0, promo: str = "") -> str:
+           cta: str = "", total: float = 0.0, promo: str = "", promo_bottom: bool = False) -> str:
     """Word-highlight captions (active word coloured) + optional emphasis texts per scene."""
     primary, highlight = _PALETTES.get(style, _PALETTES["dark-blue"])
     wide = width > height  # 16:9: smaller text sitting lower, so it does not cover the picture
     font_size = int(height * 0.062) if wide else int(width * 0.078)
+    PROMO_MARGIN = 24 if promo_bottom else int(height * 0.05)
     cap_margin = int(height * 0.09) if wide else int(height * 0.24)
     emph_margin = int(height * 0.08) if wide else int(height * 0.12)
     header = f"""[Script Info]
@@ -162,8 +182,7 @@ ScaledBorderAndShadow: yes
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Cap,{font},{font_size},{primary},{primary},&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,{4 if wide else 7},2,2,60,60,{cap_margin},1
 Style: Emph,{font},{int(font_size * 1.15)},{highlight},{highlight},&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,{5 if wide else 8},3,8,60,60,{emph_margin},1
-Style: Promo,{font},{int(font_size * 0.5)},&H00FFFFFF,&H00FFFFFF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,3,1,8,60,60,{int(height * 0.045)},1
-Style: PromoEnd,{font},{int(font_size * 0.8)},&H0050D2FF,&H0050D2FF,&H00000000,&H96000000,-1,0,0,0,100,100,0,0,1,5,2,8,60,60,{int(height * 0.045)},1
+Style: Promo,{font},{int(font_size * 0.72)},&H00FFFFFF,&H00FFFFFF,&H00FC5E6D,&H96000000,-1,0,0,0,100,100,0,0,3,14,0,{2 if promo_bottom else 8},60,60,{PROMO_MARGIN},1
 Style: Cta,{font},{int(font_size * 0.8)},&H00FFFFFF,&H00FFFFFF,&H003C14DC,&H96000000,-1,0,0,0,100,100,0,0,3,10,0,2,60,60,{int(height * 0.06) if wide else int(height * 0.1)},1
 
 [Events]
@@ -192,8 +211,6 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
         for a in (total * 0.33, max(total - 3.2, total * 0.33 + 4)):
             ev.append(f"Dialogue: 2,{_ass_time(a)},{_ass_time(min(a + 2.8, total))},Cta,,0,0,0,,"
                       f"{{\\fad(250,250)}}{_esc(cta)}")
-    if promo and total > 4:  # our site: a small quiet mark all the time, a bigger one in the last seconds
-        end_at = max(total - 3.0, total * 0.6)
-        ev.append(f"Dialogue: 3,{_ass_time(0.5)},{_ass_time(end_at)},Promo,,0,0,0,,{{\\alpha&H70&}}{_esc(promo)}")
-        ev.append(f"Dialogue: 3,{_ass_time(end_at)},{_ass_time(total)},PromoEnd,,0,0,0,,{{\\fad(250,0)}}{_esc(promo)}")
+    if promo and total > 4:
+        ev += promo_events(promo, total)
     return header + "\n".join(ev) + "\n"
