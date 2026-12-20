@@ -50,6 +50,9 @@ class AppSettings(BaseModel):
     # --- long videos: the day after a Short is published, its story is expanded into a 16:9 video ---
     long_videos_enabled: bool = False  # off: long videos did not get views on this channel
     publish_immediately: bool = False   # a finished Short goes to YouTube at once, the schedule is ignored
+    promo_enabled: bool = False   # one quiet line with a link to our site in every video description
+    promo_url: str = Field("grandplayax.online", max_length=120)
+    promo_text: str = Field("", max_length=80)   # optional words before the link
     chess_mode: bool = False   # chess channel: animated-board videos from real games (no LLM ideas, no voice-over)
     long_video_minutes: int = Field(5, ge=3, le=10)
     long_video_language: str = Field("en", max_length=10)  # long videos are in this language (Shorts: `language`)

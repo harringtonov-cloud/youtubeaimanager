@@ -149,6 +149,20 @@ def _with_subscribe_link(db: Session, description: str, lang: str = "en") -> str
     return f"{head}\n\n{label}: https://youtube.com/channel/{ch}?sub_confirmation=1\n\n{tags}".strip()
 
 
+def _with_promo(description: str, s) -> str:
+    """One quiet line with our site, just above the subscribe link and hashtags (never in the video itself)."""
+    if not getattr(s, "promo_enabled", False):
+        return description
+    url = (s.promo_url or "").strip()
+    if not url or url.lower().replace("https://", "").replace("http://", "").rstrip("/") in description.lower():
+        return description
+    if not url.lower().startswith("http"):
+        url = "https://" + url
+    line = f"{s.promo_text.strip()} {url}".strip() if getattr(s, "promo_text", "") else url
+    head, _, tags = description.rpartition("\n\n")
+    return f"{head}\n\n{line}\n\n{tags}".strip() if head else f"{description}\n\n{line}"
+
+
 def generate_seo(db: Session, video: Video) -> None:
     if not llm.is_configured():
         raise PermanentError("LLM_API_KEY is not configured")
@@ -162,6 +176,7 @@ def generate_seo(db: Session, video: Video) -> None:
     seo = sanitize(data, s, video.title or (video.idea.topic if video.idea else "Short"), long=long)
     if long:
         seo["description"] = _with_short_link(db, video, seo["description"], language_for(s, video))
+    seo["description"] = _with_promo(seo["description"], s)
     seo["description"] = _with_subscribe_link(db, seo["description"], language_for(s, video))
     if not seo["thumbnail"]["text"]:
         seo["thumbnail"]["text"] = clamp(seo["title"], 22)

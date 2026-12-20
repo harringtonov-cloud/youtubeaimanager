@@ -212,3 +212,15 @@ def test_generate_ideas_in_chess_mode_uses_chess(db, monkeypatch):
     update_settings(db, {"chess_mode": True})
     director.generate_ideas(db, 3)
     assert called["n"] == 3
+
+
+def test_promo_line_in_description(db):
+    from app.services import seo
+    from app.settings_store import get_settings
+
+    desc = "Great story.\n\nSubscribe for more: https://x\n\n#Shorts"
+    assert seo._with_promo(desc, get_settings(db)) == desc          # off by default
+    update_settings(db, {"promo_enabled": True, "promo_url": "grandplayax.online"})
+    out = seo._with_promo(desc, get_settings(db))
+    assert "https://grandplayax.online" in out and out.endswith("#Shorts") and out.count("grandplayax.online") == 1
+    assert seo._with_promo(out, get_settings(db)) == out            # not added twice
